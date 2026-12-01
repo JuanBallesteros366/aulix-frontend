@@ -461,3 +461,34 @@ export async function updateProfileApi(
     );
   }
 }
+
+export async function deleteAccountApi(idToken: string): Promise<void> {
+  try {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/api/users/me`, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
+
+    const payload = await parseJsonOrFallback<{ ok?: boolean; error?: string }>(
+      response
+    );
+
+    if (!response.ok || !payload.ok) {
+      throw new ApiFieldError(
+        payload.error || 'No pudimos eliminar tu cuenta. Inténtalo de nuevo.',
+        response.status
+      );
+    }
+  } catch (err) {
+    if (err instanceof ApiFieldError) {
+      throw err;
+    }
+    throw new ApiFieldError(
+      'No pudimos eliminar tu cuenta. Inténtalo de nuevo.',
+      0
+    );
+  }
+}
