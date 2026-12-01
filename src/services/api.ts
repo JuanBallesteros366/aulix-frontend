@@ -418,3 +418,46 @@ export async function updateAvatarApi(
     );
   }
 }
+
+export async function updateProfileApi(
+  idToken: string,
+  input: {
+    firstName: string;
+    lastName: string;
+    username: string;
+    email: string;
+    avatar: string;
+  }
+): Promise<ApiUserResponse> {
+  try {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/api/users/me`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(input),
+    });
+
+    const payload = await parseJsonOrFallback<ApiUserResponse>(response);
+
+    if (!response.ok || !payload.ok) {
+      throw new ApiFieldError(
+        payload.error || 'No pudimos guardar los cambios. Inténtalo de nuevo.',
+        response.status,
+        payload.field
+      );
+    }
+
+    return payload;
+  } catch (err) {
+    if (err instanceof ApiFieldError) {
+      throw err;
+    }
+    throw new ApiFieldError(
+      'No pudimos guardar los cambios. Revisa tu conexión e inténtalo de nuevo.',
+      0
+    );
+  }
+}
