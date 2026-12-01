@@ -7,6 +7,7 @@ import {
   syncGoogleProfileApi,
   assignUniqueUsernameApi,
   updateProfileApi,
+  deleteAccountApi,
   registerViaBackendAuthApi,
   loginViaBackendAuthApi,
   ApiFieldError,
@@ -233,6 +234,8 @@ function GoogleMark() {
   );
 }
 
+const FLASH_NOTICE_KEY = "aulix_flash_notice";
+
 function FieldErrorAlert({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
@@ -281,7 +284,21 @@ function LoginPage({
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [usernameAvailableMsg, setUsernameAvailableMsg] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(() => {
+    try {
+      return sessionStorage.getItem(FLASH_NOTICE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(FLASH_NOTICE_KEY);
+    } catch {
+      // Sin almacenamiento disponible
+    }
+  }, []);
 
   useEffect(() => {
     setMode(initialMode);
@@ -1410,12 +1427,14 @@ function ProfilePage({
   navigateTo,
   onLogout,
   onProfileUpdated,
+  onAccountDeleted,
 }: {
   user: UserProfile;
   token: string;
   navigateTo: (path: string) => void;
   onLogout: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
+  onAccountDeleted: () => void;
 }) {
   const currentChoice =
     AVATAR_OPTIONS.find((item) => item.id !== "INI" && item.id === user.avatar)?.id || "INI";
@@ -1427,11 +1446,13 @@ function ProfilePage({
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saved, setSaved] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const initials =
     `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "AU";
   const selectedAvatar = choice === "INI" ? initials : choice;
-  const fullName = `${user.firstName} ${user.lastName}`.trim() || "Estudiante";
   const emailLocked = user.provider === "google";
 
   const clearError = (field: keyof FieldErrors) => {
@@ -1465,6 +1486,28 @@ function ProfilePage({
       return;
     }
 
+    const changed: string[] = [];
+    const nameChanged = firstName.trim() !== user.firstName;
+    const lastNameChanged = lastName.trim() !== user.lastName;
+    if (nameChanged) changed.push("el nombre");
+    if (lastNameChanged) changed.push("el apellido");
+    if (username.trim() !== (user.username || "")) changed.push("el usuario");
+    if (!emailLocked && email.trim().toLowerCase() !== user.email.toLowerCase()) {
+      changed.push("el correo");
+    }
+    if (selectedAvatar !== user.avatar) changed.push("el avatar");
+
+    if (changed.length === 0) {
+      setFieldErrors({});
+      setSaved("No hay cambios por guardar.");
+      return;
+    }
+
+    const changedText =
+      changed.length === 1
+        ? changed[0]
+        : `${changed.slice(0, -1).join(", ")} y ${changed[changed.length - 1]}`;
+
     setFieldErrors({});
     setSaving(true);
     try {
@@ -1479,7 +1522,7 @@ function ProfilePage({
         onProfileUpdated(res.data);
         setUsername(res.data.username || "");
         setEmail(res.data.email);
-        setSaved("Cambios guardados.");
+        setSaved(`Se ha cambiado ${changedText} con éxito.`);
       }
     } catch (err) {
       if (
@@ -1498,6 +1541,18 @@ function ProfilePage({
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    setDeleteError("");
+    setDeleting(true);
+    try {
+      await deleteAccountApi(token);
+      onAccountDeleted();
+    } catch {
+      setDeleteError("No pudimos eliminar tu cuenta. Inténtalo de nuevo.");
+      setDeleting(false);
     }
   };
 
@@ -1521,42 +1576,42 @@ function ProfilePage({
       >
         <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Mi perfil</h1>
 
-        <section
-          aria-labelledby="datos-titulo"
-          className="mt-6 flex items-center gap-4 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
-        >
-          <AvatarBadge avatar={user.avatar} initials={initials} className="size-16 rounded-2xl text-xl font-extrabold" />
-          <div className="min-w-0">
-            <h2 id="datos-titulo" className="truncate text-lg font-bold text-white">
-              {fullName}
-            </h2>
-            {user.username && (
-              <p className="text-sm font-bold text-indigo-300">@{user.username}</p>
-            )}
-            <p className="truncate text-sm text-slate-400">{user.email}</p>
-          </div>
-        </section>
-
         <form
           onSubmit={handleSubmit}
           noValidate
           aria-labelledby="editar-titulo"
           className="mt-6 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
         >
-          <h2 id="editar-titulo" className="text-lg font-bold text-white">
+          <h2 id="editar-titulo" className="sr-only">
             Edita tus datos
           </h2>
 
-          <div className="mt-4">
-            <AvatarPicker
-              value={choice}
+          <div role="status" aria-live="polite" className="empty:hidden">
+            {saved && (
+              <p className="rounded-lg bg-emerald-500 px-3 py-2 text-sm font-bold text-[#064e3b]">
+                {saved}
+              </p>
+            )}
+          </div>
+          <FieldErrorAlert id="perfil-general-error" message={fieldErrors.general} />
+
+          <div className="mt-4 flex flex-wrap items-center gap-5">
+            <AvatarBadge
+              avatar={selectedAvatar}
               initials={initials}
-              legend="Avatar"
-              onChange={(id) => {
-                setChoice(id);
-                setSaved("");
-              }}
+              className="size-20 shrink-0 rounded-full text-2xl font-extrabold"
             />
+            <div className="min-w-0 flex-1">
+              <AvatarPicker
+                value={choice}
+                initials={initials}
+                legend="Avatar"
+                onChange={(id) => {
+                  setChoice(id);
+                  setSaved("");
+                }}
+              />
+            </div>
           </div>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -1646,22 +1701,23 @@ function ProfilePage({
             </div>
           </div>
 
-          <div className="mt-4" aria-live="polite">
-            <FieldErrorAlert id="perfil-general-error" message={fieldErrors.general} />
-            {saved && (
-              <p role="status" className="text-sm font-semibold text-emerald-700">
-                {saved}
-              </p>
-            )}
-          </div>
-
           <div className="mt-5 flex flex-wrap gap-3">
             <button
               type="submit"
               disabled={saving}
               className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
             >
-              {saving ? "Guardando..." : "Guardar cambios"}
+              {saving ? (
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                    aria-hidden="true"
+                  />
+                  Cargando...
+                </span>
+              ) : (
+                "Guardar cambios"
+              )}
             </button>
             <button
               type="button"
@@ -1673,7 +1729,156 @@ function ProfilePage({
             </button>
           </div>
         </form>
+
+        <section
+          aria-labelledby="eliminar-titulo"
+          className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
+        >
+          <div className="min-w-0">
+            <h2 id="eliminar-titulo" className="text-lg font-bold text-white">
+              Eliminar cuenta
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Esta acción eliminará de forma permanente tu perfil y tus salas.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError("");
+              setDeleteOpen(true);
+            }}
+            className="button-focus min-h-[44px] rounded-xl border border-red-700 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50"
+          >
+            Eliminar cuenta
+          </button>
+        </section>
       </main>
+
+      {deleteOpen && (
+        <DeleteAccountDialog
+          loading={deleting}
+          error={deleteError}
+          onCancel={() => setDeleteOpen(false)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
+    </div>
+  );
+}
+
+function DeleteAccountDialog({
+  loading,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  loading: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    cancelRef.current?.focus();
+    return () => {
+      previous?.focus();
+    };
+  }, []);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (!loadingRef.current) onCancel();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex='-1'])"
+    );
+    if (!focusables || focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !dialogRef.current?.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-[#0b1b3a]/60 px-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !loading) onCancel();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="eliminar-dialogo-titulo"
+        aria-describedby="eliminar-dialogo-texto"
+        onKeyDown={handleKeyDown}
+        className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        <h2 id="eliminar-dialogo-titulo" className="text-xl font-extrabold text-white">
+          ¿Eliminar tu cuenta?
+        </h2>
+        <p id="eliminar-dialogo-texto" className="mt-3 text-sm leading-relaxed text-slate-400">
+          Se borrarán tu perfil y tus salas, y tu nombre de usuario quedará libre. Esta acción no se
+          puede deshacer.
+        </p>
+
+        <div aria-live="assertive">
+          {error && (
+            <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            disabled={loading}
+            className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={loading}
+            className="button-focus min-h-[44px] rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-[#fff] hover:bg-red-800 disabled:opacity-70"
+          >
+            {loading ? (
+              <span className="inline-flex items-center gap-2">
+                <span
+                  className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                  aria-hidden="true"
+                />
+                Eliminando...
+              </span>
+            ) : (
+              "Sí, eliminar mi cuenta"
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2026,6 +2231,15 @@ export function App() {
     navigateTo("/login");
   }, [navigateTo]);
 
+  const handleAccountDeleted = useCallback(async () => {
+    try {
+      sessionStorage.setItem(FLASH_NOTICE_KEY, "Tu cuenta fue eliminada.");
+    } catch {
+      // Sin almacenamiento disponible
+    }
+    await handleLogout();
+  }, [handleLogout]);
+
   useEffect(() => {
     if (!authToken) return;
     let active = true;
@@ -2166,6 +2380,7 @@ export function App() {
           navigateTo={navigateTo}
           onLogout={handleLogout}
           onProfileUpdated={handleProfileUpdated}
+          onAccountDeleted={handleAccountDeleted}
         />
       )}
       {currentPath === "/ayuda" && (
