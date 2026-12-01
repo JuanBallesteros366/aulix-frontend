@@ -6,7 +6,7 @@ import {
   registerManualProfileApi,
   syncGoogleProfileApi,
   assignUniqueUsernameApi,
-  updateAvatarApi,
+  updateProfileApi,
   registerViaBackendAuthApi,
   loginViaBackendAuthApi,
   ApiFieldError,
@@ -1417,39 +1417,94 @@ function ProfilePage({
   onLogout: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
 }) {
-  const initials =
-    `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase() || "AU";
   const currentChoice =
     AVATAR_OPTIONS.find((item) => item.id !== "INI" && item.id === user.avatar)?.id || "INI";
+  const [firstName, setFirstName] = useState(user.firstName);
+  const [lastName, setLastName] = useState(user.lastName);
+  const [username, setUsername] = useState(user.username || "");
+  const [email, setEmail] = useState(user.email);
   const [choice, setChoice] = useState(currentChoice);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saved, setSaved] = useState("");
 
+  const initials =
+    `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() || "AU";
   const selectedAvatar = choice === "INI" ? initials : choice;
-  const unchanged = selectedAvatar === user.avatar;
   const fullName = `${user.firstName} ${user.lastName}`.trim() || "Estudiante";
+  const emailLocked = user.provider === "google";
 
-  const handleSave = async () => {
-    setError("");
+  const clearError = (field: keyof FieldErrors) => {
     setSaved("");
+    setFieldErrors((prev) => ({ ...prev, [field]: undefined, general: undefined }));
+  };
+
+  const handleCancel = () => {
+    setFirstName(user.firstName);
+    setLastName(user.lastName);
+    setUsername(user.username || "");
+    setEmail(user.email);
+    setChoice(currentChoice);
+    setFieldErrors({});
+    setSaved("");
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaved("");
+
+    const errors: FieldErrors = {};
+    if (!firstName.trim()) errors.firstName = "Por favor ingresa tus nombres.";
+    if (!lastName.trim()) errors.lastName = "Por favor ingresa tus apellidos.";
+    if (!username.trim()) errors.username = "Escribe un nombre de usuario para identificarte en las salas.";
+    if (!emailLocked && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = "Escribe un correo válido (ejemplo: ejemplo@correo.com).";
+    }
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setFieldErrors({});
     setSaving(true);
     try {
-      const res = await updateAvatarApi(token, selectedAvatar);
+      const res = await updateProfileApi(token, {
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        username: username.trim(),
+        email: email.trim(),
+        avatar: selectedAvatar,
+      });
       if (res.data) {
         onProfileUpdated(res.data);
-        setSaved("Tu avatar se guardó correctamente.");
+        setUsername(res.data.username || "");
+        setEmail(res.data.email);
+        setSaved("Cambios guardados.");
       }
     } catch (err) {
-      setError(
-        err instanceof ApiFieldError
-          ? err.message
-          : "No fue posible guardar tu avatar. Inténtalo de nuevo."
-      );
+      if (
+        err instanceof ApiFieldError &&
+        err.field &&
+        ["firstName", "lastName", "username", "email"].includes(err.field)
+      ) {
+        setFieldErrors({ [err.field]: err.message });
+      } else {
+        setFieldErrors({
+          general:
+            err instanceof ApiFieldError
+              ? err.message
+              : "No pudimos guardar los cambios. Revisa tu conexión e inténtalo de nuevo.",
+        });
+      }
     } finally {
       setSaving(false);
     }
   };
+
+  const inputClass = (hasError?: string) =>
+    `login-focus h-12 w-full rounded-xl border bg-white px-4 text-[15px] text-slate-100 placeholder:text-slate-500 ${
+      hasError ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-600 hover:border-slate-500"
+    }`;
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -1482,21 +1537,21 @@ function ProfilePage({
           </div>
         </section>
 
-        <section
-          aria-labelledby="avatar-titulo"
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          aria-labelledby="editar-titulo"
           className="mt-6 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
         >
-          <h2 id="avatar-titulo" className="text-lg font-bold text-white">
-            Personaliza tu avatar
+          <h2 id="editar-titulo" className="text-lg font-bold text-white">
+            Edita tus datos
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Por defecto usamos tus iniciales. Puedes cambiarlas por otro avatar cuando quieras.
-          </p>
+
           <div className="mt-4">
             <AvatarPicker
               value={choice}
               initials={initials}
-              legend="Elige tu avatar"
+              legend="Avatar"
               onChange={(id) => {
                 setChoice(id);
                 setSaved("");
@@ -1504,22 +1559,120 @@ function ProfilePage({
             />
           </div>
 
-          <div className="mt-4">
-            <FieldErrorAlert id="avatar-error" message={error} />
-            <p role="status" className="text-sm font-semibold text-emerald-700">
-              {saved}
-            </p>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="perfil-firstName" className="mb-1.5 block text-sm font-bold text-slate-200">
+                Nombres
+              </label>
+              <input
+                id="perfil-firstName"
+                type="text"
+                autoComplete="given-name"
+                value={firstName}
+                onChange={(e) => {
+                  setFirstName(e.target.value);
+                  clearError("firstName");
+                }}
+                aria-invalid={!!fieldErrors.firstName}
+                aria-describedby={fieldErrors.firstName ? "perfil-firstName-error" : undefined}
+                className={inputClass(fieldErrors.firstName)}
+              />
+              <FieldErrorAlert id="perfil-firstName-error" message={fieldErrors.firstName} />
+            </div>
+            <div>
+              <label htmlFor="perfil-lastName" className="mb-1.5 block text-sm font-bold text-slate-200">
+                Apellidos
+              </label>
+              <input
+                id="perfil-lastName"
+                type="text"
+                autoComplete="family-name"
+                value={lastName}
+                onChange={(e) => {
+                  setLastName(e.target.value);
+                  clearError("lastName");
+                }}
+                aria-invalid={!!fieldErrors.lastName}
+                aria-describedby={fieldErrors.lastName ? "perfil-lastName-error" : undefined}
+                className={inputClass(fieldErrors.lastName)}
+              />
+              <FieldErrorAlert id="perfil-lastName-error" message={fieldErrors.lastName} />
+            </div>
+            <div>
+              <label htmlFor="perfil-username" className="mb-1.5 block text-sm font-bold text-slate-200">
+                Nombre de usuario
+              </label>
+              <input
+                id="perfil-username"
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  clearError("username");
+                }}
+                aria-invalid={!!fieldErrors.username}
+                aria-describedby={fieldErrors.username ? "perfil-username-error" : undefined}
+                className={inputClass(fieldErrors.username)}
+              />
+              <FieldErrorAlert id="perfil-username-error" message={fieldErrors.username} />
+            </div>
+            <div>
+              <label htmlFor="perfil-email" className="mb-1.5 block text-sm font-bold text-slate-200">
+                Correo
+              </label>
+              <input
+                id="perfil-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                disabled={emailLocked}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  clearError("email");
+                }}
+                aria-invalid={!!fieldErrors.email}
+                aria-describedby={
+                  fieldErrors.email ? "perfil-email-error" : emailLocked ? "perfil-email-help" : undefined
+                }
+                className={`${inputClass(fieldErrors.email)} disabled:cursor-not-allowed disabled:opacity-70`}
+              />
+              {emailLocked && (
+                <p id="perfil-email-help" className="mt-1 text-sm text-slate-400">
+                  Tu correo viene de Google y no se puede cambiar aquí.
+                </p>
+              )}
+              <FieldErrorAlert id="perfil-email-error" message={fieldErrors.email} />
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving || unchanged}
-            className="button-focus mt-4 min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
-          >
-            {saving ? "Guardando..." : "Guardar avatar"}
-          </button>
-        </section>
+          <div className="mt-4" aria-live="polite">
+            <FieldErrorAlert id="perfil-general-error" message={fieldErrors.general} />
+            {saved && (
+              <p role="status" className="text-sm font-semibold text-emerald-700">
+                {saved}
+              </p>
+            )}
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+            >
+              {saving ? "Guardando..." : "Guardar cambios"}
+            </button>
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={saving}
+              className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
       </main>
     </div>
   );
