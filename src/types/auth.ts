@@ -31,3 +31,12 @@ export interface UsernameCheckResponse {
   field?: string;
   error?: string;
 }
+
+export interface Room {
+  id: string;
+  name: string;
+  ownerUid: string;
+  ownerName: string;
+  createdAt: string;
+  role: 'host' | 'member';
+}

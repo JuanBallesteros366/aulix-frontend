@@ -1,5 +1,5 @@
 import { Sprint0StatusResponse } from '../types/status';
-import { ApiUserResponse, UsernameCheckResponse } from '../types/auth';
+import { ApiUserResponse, Room, UsernameCheckResponse } from '../types/auth';
 
 // La URL de la API se define con VITE_API_URL (en Vercel apunta al servicio de Render).
 function resolveApiBaseUrl(): string {
@@ -491,4 +491,70 @@ export async function deleteAccountApi(idToken: string): Promise<void> {
       0
     );
   }
+}
+
+async function roomsRequest<T>(
+  path: string,
+  idToken: string,
+  options: { method?: string; body?: unknown; networkMessage: string; fallbackMessage: string }
+): Promise<T> {
+  try {
+    const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
+      method: options.method || 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+
+    // Se lee el JSON directamente: un 404 de la API ("No encontramos esa sala.")
+    // no es lo mismo que un servidor caído.
+    const text = await response.text();
+    let payload: { ok?: boolean; data?: T; error?: string; field?: string } = {};
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = {};
+    }
+
+    if (!response.ok || !payload.ok || payload.data === undefined) {
+      const fromApi = Boolean(payload.error) && response.status < 502;
+      throw new ApiFieldError(
+        fromApi ? (payload.error as string) : options.fallbackMessage,
+        fromApi ? response.status : 0,
+        payload.field
+      );
+    }
+    return payload.data;
+  } catch (err) {
+    if (err instanceof ApiFieldError) {
+      throw err;
+    }
+    throw new ApiFieldError(options.networkMessage, 0);
+  }
+}
+
+export function createRoomApi(idToken: string, name: string): Promise<Room> {
+  return roomsRequest<Room>('/api/rooms', idToken, {
+    method: 'POST',
+    body: { name },
+    networkMessage: 'No pudimos crear la sala. Inténtalo de nuevo.',
+    fallbackMessage: 'No pudimos crear la sala. Inténtalo de nuevo.',
+  });
+}
+
+export function fetchRoomsApi(idToken: string): Promise<Room[]> {
+  return roomsRequest<Room[]>('/api/rooms', idToken, {
+    networkMessage: 'No pudimos cargar tus salas. Reintenta.',
+    fallbackMessage: 'No pudimos cargar tus salas. Reintenta.',
+  });
+}
+
+export function fetchRoomApi(idToken: string, roomId: string): Promise<Room> {
+  return roomsRequest<Room>(`/api/rooms/${encodeURIComponent(roomId)}`, idToken, {
+    networkMessage: 'No pudimos cargar la sala. Reintenta.',
+    fallbackMessage: 'No pudimos cargar la sala. Reintenta.',
+  });
 }
