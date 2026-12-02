@@ -8,6 +8,9 @@ import {
   assignUniqueUsernameApi,
   updateProfileApi,
   deleteAccountApi,
+  createRoomApi,
+  fetchRoomsApi,
+  fetchRoomApi,
   registerViaBackendAuthApi,
   loginViaBackendAuthApi,
   ApiFieldError,
@@ -22,7 +25,7 @@ import {
   sendPasswordResetEmail,
 } from "./services/firebase";
 import { Sprint0FirestoreData } from "./types/status";
-import { UserProfile } from "./types/auth";
+import { Room, UserProfile } from "./types/auth";
 
 const SESSION_STORAGE_TOKEN_KEY = "aulix_auth_token";
 const SESSION_STORAGE_USER_KEY = "aulix_auth_user";
@@ -1339,15 +1342,114 @@ function PostLoginHeader({
   );
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Se intenta el método alternativo
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function CopyIdButton({ id }: { id: string }) {
+  const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const handleCopy = async () => {
+    const ok = await copyText(id);
+    setFailed(!ok);
+    setMessage(ok ? "ID copiado." : "No pudimos copiar el ID. Cópialo manualmente.");
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setMessage(""), 4000);
+  };
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        onClick={handleCopy}
+        aria-label={`Copiar ID ${id}`}
+        className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-4 py-2 text-sm font-bold text-slate-100 hover:border-slate-500"
+      >
+        Copiar ID
+      </button>
+      <span
+        role="status"
+        aria-live="polite"
+        className={`text-sm font-bold ${failed ? "text-red-700" : "text-emerald-700"}`}
+      >
+        {message}
+      </span>
+    </span>
+  );
+}
+
+function RoomRoleBadge({ role }: { role: Room["role"] }) {
+  return (
+    <span className="inline-block rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-[#064e3b]">
+      {role === "host" ? "Anfitrión" : "Participante"}
+    </span>
+  );
+}
+
 function DashboardPage({
   user,
+  token,
   navigateTo,
   onLogout,
 }: {
   user: UserProfile;
+  token: string;
   navigateTo: (path: string) => void;
   onLogout: () => void;
 }) {
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomsStatus, setRoomsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [reloadKey, setReloadKey] = useState(0);
+  const logoutRef = useRef(onLogout);
+  logoutRef.current = onLogout;
+
+  useEffect(() => {
+    let active = true;
+    setRoomsStatus("loading");
+    fetchRoomsApi(token)
+      .then((list) => {
+        if (!active) return;
+        setRooms(list);
+        setRoomsStatus("ready");
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiFieldError && err.status === 401) {
+          logoutRef.current();
+          return;
+        }
+        setRoomsStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, reloadKey]);
+
   const fullName = `${user.firstName} ${user.lastName}`.trim() || "Estudiante";
   const avatarBadge =
     user.avatar ||
@@ -1391,30 +1493,106 @@ function DashboardPage({
         </section>
 
         <section aria-labelledby="rooms-title">
-          <div className="mb-5">
-            <div className="flex items-center gap-2 text-indigo-400">
-              <Icon name="grid" size={18} />
-              <span className="text-xs font-bold uppercase tracking-[.16em]">
-                Tu espacio de estudio
-              </span>
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-indigo-400">
+                <Icon name="grid" size={18} />
+                <span className="text-xs font-bold uppercase tracking-[.16em]">
+                  Tu espacio de estudio
+                </span>
+              </div>
+              <h2
+                id="rooms-title"
+                className="mt-1.5 text-xl font-extrabold tracking-tight text-white sm:text-2xl"
+              >
+                Mis salas de estudio
+              </h2>
             </div>
-            <h2
-              id="rooms-title"
-              className="mt-1.5 text-xl font-extrabold tracking-tight text-white sm:text-2xl"
-            >
-              Mis salas de estudio
-            </h2>
+            {roomsStatus === "ready" && rooms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => navigateTo("/sala")}
+                className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                Crear sala
+              </button>
+            )}
           </div>
 
-          <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-900/45 px-6 py-16 text-center">
-            <div className="mx-auto mb-5 grid size-20 place-items-center rounded-full bg-slate-800 text-indigo-300">
-              <Icon name="book" size={34} />
+          {roomsStatus === "loading" && (
+            <div role="status" aria-busy="true">
+              <span className="sr-only">Cargando tus salas...</span>
+              <div className="grid gap-4 sm:grid-cols-2" aria-hidden="true">
+                {[0, 1].map((item) => (
+                  <div key={item} className="h-40 animate-pulse rounded-3xl bg-slate-800" />
+                ))}
+              </div>
             </div>
-            <h3 className="text-xl font-bold text-white">Aún no tienes salas registradas</h3>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-              Tu cuenta está activa y lista. Aquí aparecerán tus salones de estudio colaborativo.
-            </p>
-          </div>
+          )}
+
+          {roomsStatus === "error" && (
+            <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-900/45 px-6 py-14 text-center">
+              <p role="alert" className="text-lg font-bold text-red-700">
+                No pudimos cargar tus salas. Reintenta.
+              </p>
+              <button
+                type="button"
+                onClick={() => setReloadKey((value) => value + 1)}
+                className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60 mt-5"
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          {roomsStatus === "ready" && rooms.length === 0 && (
+            <div className="rounded-3xl border border-dashed border-slate-700 bg-slate-900/45 px-6 py-16 text-center">
+              <div className="mx-auto mb-5 grid size-20 place-items-center rounded-full bg-slate-800 text-indigo-300">
+                <Icon name="book" size={34} />
+              </div>
+              <h3 className="text-xl font-bold text-white">Aún no tienes salas registradas</h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
+                Tu cuenta está activa y lista. Aquí aparecerán tus salones de estudio colaborativo.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateTo("/sala")}
+                className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60 mt-6"
+              >
+                Crear sala
+              </button>
+            </div>
+          )}
+
+          {roomsStatus === "ready" && rooms.length > 0 && (
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {rooms.map((room) => (
+                <li
+                  key={room.id}
+                  className="flex flex-col gap-4 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <h3 className="min-w-0 break-words text-lg font-bold text-white">{room.name}</h3>
+                    <RoomRoleBadge role={room.role} />
+                  </div>
+                  <p className="text-sm text-slate-400">
+                    ID de la sala: <strong className="text-white">{room.id}</strong>
+                  </p>
+                  <div className="mt-auto flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => navigateTo(`/sala/${room.id}`)}
+                      aria-label={`Abrir sala ${room.name}`}
+                      className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+                    >
+                      Abrir sala
+                    </button>
+                    <CopyIdButton id={room.id} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </main>
     </div>
@@ -1883,25 +2061,57 @@ function DeleteAccountDialog({
   );
 }
 
-function PlaceholderPage({
-  currentPath,
-  title,
-  description,
+function CreateRoomPage({
   user,
+  token,
   navigateTo,
   onLogout,
 }: {
-  currentPath: "/sala";
-  title: string;
-  description: string;
   user: UserProfile;
+  token: string;
   navigateTo: (path: string) => void;
   onLogout: () => void;
 }) {
+  const [name, setName] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [generalError, setGeneralError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading) return;
+    const clean = name.replace(/\s+/g, " ").trim();
+    setGeneralError("");
+    if (clean.length < 3 || clean.length > 40) {
+      setFieldError("Escribe un nombre de entre 3 y 40 caracteres.");
+      inputRef.current?.focus();
+      return;
+    }
+    setFieldError("");
+    setLoading(true);
+    try {
+      const room = await createRoomApi(token, clean);
+      navigateTo(`/sala/${room.id}`);
+    } catch (err) {
+      setLoading(false);
+      if (err instanceof ApiFieldError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      if (err instanceof ApiFieldError && err.status === 400 && err.field === "name") {
+        setFieldError(err.message);
+        inputRef.current?.focus();
+        return;
+      }
+      setGeneralError("No pudimos crear la sala. Inténtalo de nuevo.");
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <PostLoginHeader
-        currentPath={currentPath}
+        currentPath="/sala"
         user={user}
         navigateTo={navigateTo}
         onLogout={onLogout}
@@ -1909,23 +2119,209 @@ function PlaceholderPage({
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-9 focus:outline-none sm:px-6 lg:px-8 lg:pt-12"
+        className="mx-auto w-full max-w-2xl flex-1 px-4 pb-16 pt-9 focus:outline-none sm:px-6 lg:pt-12"
       >
-        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{title}</h1>
-        <div className="mt-6 rounded-3xl border border-dashed border-slate-700 bg-slate-900/45 px-6 py-16 text-center">
-          <div className="mx-auto mb-5 grid size-20 place-items-center rounded-full bg-slate-800 text-indigo-300">
-            <Icon name="grid" size={34} />
+        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Crear sala</h1>
+
+        <form
+          noValidate
+          onSubmit={handleSubmit}
+          aria-labelledby="nueva-sala-titulo"
+          className="mt-6 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 sm:p-8"
+        >
+          <h2 id="nueva-sala-titulo" className="text-xl font-bold text-white">
+            Nueva sala de estudio
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Asigna un nombre claro para que todos puedan reconocerla.
+          </p>
+
+          <div aria-live="assertive">
+            {generalError && (
+              <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                {generalError}
+              </p>
+            )}
           </div>
-          <h2 className="text-xl font-bold text-white">Esta sección aún no está disponible</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">{description}</p>
-          <button
-            type="button"
-            onClick={() => navigateTo("/dashboard")}
-            className="button-focus mt-6 min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-400"
-          >
-            Volver al panel
-          </button>
-        </div>
+
+          <label htmlFor="room-name" className="mt-5 block text-sm font-bold text-white">
+            Nombre de la sala
+          </label>
+          <input
+            id="room-name"
+            ref={inputRef}
+            type="text"
+            value={name}
+            autoComplete="off"
+            placeholder="Ej. Repaso de cálculo"
+            aria-invalid={fieldError ? true : undefined}
+            aria-describedby={fieldError ? "room-name-hint room-name-error" : "room-name-hint"}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (fieldError) setFieldError("");
+            }}
+            className={`login-focus mt-2 h-12 w-full rounded-xl border bg-white px-4 text-[15px] text-slate-100 placeholder:text-slate-500 ${
+              fieldError ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-600 hover:border-slate-500"
+            }`}
+          />
+          <p id="room-name-hint" className="mt-2 text-sm text-slate-400">
+            Escribe entre 3 y 40 caracteres.
+          </p>
+          <div id="room-name-error" role="alert">
+            {fieldError && <p className="mt-1 text-sm font-semibold text-red-700">{fieldError}</p>}
+          </div>
+
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button type="submit" disabled={loading} className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60">
+              {loading ? (
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                    aria-hidden="true"
+                  />
+                  Cargando...
+                </span>
+              ) : (
+                "Crear sala"
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => navigateTo("/dashboard")}
+              className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+function RoomPage({
+  user,
+  token,
+  roomId,
+  navigateTo,
+  onLogout,
+}: {
+  user: UserProfile;
+  token: string;
+  roomId: string;
+  navigateTo: (path: string) => void;
+  onLogout: () => void;
+}) {
+  const [room, setRoom] = useState<Room | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "notfound" | "error">("loading");
+  const [reloadKey, setReloadKey] = useState(0);
+  const logoutRef = useRef(onLogout);
+  logoutRef.current = onLogout;
+
+  useEffect(() => {
+    let active = true;
+    setStatus("loading");
+    fetchRoomApi(token, roomId)
+      .then((data) => {
+        if (!active) return;
+        setRoom(data);
+        setStatus("ready");
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiFieldError && err.status === 401) {
+          logoutRef.current();
+          return;
+        }
+        setStatus(err instanceof ApiFieldError && err.status === 404 ? "notfound" : "error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, roomId, reloadKey]);
+
+  useEffect(() => {
+    if (room) document.title = `${room.name} | Aulix`;
+  }, [room]);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+      <PostLoginHeader
+        currentPath="/sala"
+        user={user}
+        navigateTo={navigateTo}
+        onLogout={onLogout}
+      />
+      <main
+        id="contenido-principal"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-4xl flex-1 px-4 pb-16 pt-9 focus:outline-none sm:px-6 lg:pt-12"
+      >
+        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Sala de estudio</h1>
+
+        <section
+          aria-label="Datos de la sala"
+          className="mt-6 rounded-3xl border border-slate-700/80 bg-slate-800/90 px-6 py-12 text-center"
+        >
+          {status === "loading" && (
+            <p role="status" className="text-sm font-semibold text-slate-400">
+              Cargando sala...
+            </p>
+          )}
+
+          {(status === "error" || status === "notfound") && (
+            <div>
+              <p role="alert" className="text-lg font-bold text-red-700">
+                {status === "notfound" ? "No encontramos esa sala." : "No pudimos cargar la sala. Reintenta."}
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                {status === "error" && (
+                  <button
+                    type="button"
+                    onClick={() => setReloadKey((value) => value + 1)}
+                    className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+                  >
+                    Reintentar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigateTo("/dashboard")}
+                  className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+                >
+                  Volver al panel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {status === "ready" && room && (
+            <div className="flex flex-col items-center gap-4">
+              <RoomRoleBadge role={room.role} />
+              <div className="grid size-12 place-items-center rounded-full bg-slate-700 text-indigo-300">
+                <Icon name="grid" size={22} />
+              </div>
+              <h2 className="max-w-full break-words text-2xl font-extrabold text-white">{room.name}</h2>
+              {room.role === "member" && (
+                <p className="text-sm text-slate-400">Anfitrión: {room.ownerName}</p>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-white px-4 py-3">
+                <p className="text-sm text-slate-400">
+                  ID de la sala: <strong className="text-white">{room.id}</strong>
+                </p>
+                <CopyIdButton id={room.id} />
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo("/dashboard")}
+                className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+              >
+                Volver al panel
+              </button>
+            </div>
+          )}
+        </section>
       </main>
     </div>
   );
@@ -2273,6 +2669,7 @@ export function App() {
     const isPrivateRoute =
       currentPath === "/dashboard" ||
       currentPath === "/sala" ||
+      currentPath.startsWith("/sala/") ||
       currentPath === "/perfil" ||
       currentPath === "/firestore" ||
       currentPath === "/completar-username";
@@ -2317,6 +2714,8 @@ export function App() {
     } else if (currentPath === "/dashboard") {
       document.title = "Panel de estudio | Aulix";
     } else if (currentPath === "/sala") {
+      document.title = "Crear sala | Aulix";
+    } else if (currentPath.startsWith("/sala/")) {
       document.title = "Sala de estudio | Aulix";
     } else if (currentPath === "/perfil") {
       document.title = "Mi perfil | Aulix";
@@ -2359,16 +2758,24 @@ export function App() {
       {currentPath === "/dashboard" && currentUser && authToken && (
         <DashboardPage
           user={currentUser}
+          token={authToken}
           navigateTo={navigateTo}
           onLogout={handleLogout}
         />
       )}
       {currentPath === "/sala" && currentUser && authToken && (
-        <PlaceholderPage
-          currentPath="/sala"
-          title="Sala de estudio"
-          description="Aquí podrás crear y entrar a tus salas de estudio. Se habilita en un próximo avance del proyecto."
+        <CreateRoomPage
           user={currentUser}
+          token={authToken}
+          navigateTo={navigateTo}
+          onLogout={handleLogout}
+        />
+      )}
+      {currentPath.startsWith("/sala/") && currentUser && authToken && (
+        <RoomPage
+          user={currentUser}
+          token={authToken}
+          roomId={decodeURIComponent(currentPath.slice("/sala/".length))}
           navigateTo={navigateTo}
           onLogout={handleLogout}
         />
@@ -2402,6 +2809,7 @@ export function App() {
         currentPath !== "/completar-username" &&
         currentPath !== "/dashboard" &&
         currentPath !== "/sala" &&
+        !currentPath.startsWith("/sala/") &&
         currentPath !== "/perfil" &&
         currentPath !== "/ayuda" &&
         currentPath !== "/firestore" && (
