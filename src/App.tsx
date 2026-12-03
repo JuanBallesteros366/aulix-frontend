@@ -1258,7 +1258,7 @@ function PostLoginHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/85 backdrop-blur-xl">
-      <div className="mx-auto flex min-h-[72px] max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:flex-nowrap sm:py-0 sm:px-6 lg:px-8">
+      <div className="mx-auto flex min-h-[72px] max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:px-6 lg:flex-nowrap lg:py-0 lg:px-8">
         <a
           href="/dashboard"
           onClick={(e) => {
@@ -1272,8 +1272,8 @@ function PostLoginHeader({
           <span className="text-lg font-extrabold tracking-tight text-white">Aulix</span>
         </a>
 
-        <div className="contents sm:flex sm:items-center sm:gap-4">
-          <nav aria-label="Navegación privada" className="order-last flex w-full items-center gap-1 overflow-x-auto pb-1 sm:order-none sm:w-auto sm:pb-0">
+        <div className="contents lg:flex lg:items-center lg:gap-4">
+          <nav aria-label="Navegación privada" className="order-last flex w-full items-center gap-1 overflow-x-auto pb-1 lg:order-none lg:w-auto lg:pb-0">
             {[
               { path: "/dashboard", label: "Panel" },
               { path: "/sala", label: "Sala" },
@@ -1289,7 +1289,7 @@ function PostLoginHeader({
                   navigateTo(item.path);
                 }}
                 aria-current={currentPath === item.path ? "page" : undefined}
-                className={`button-focus inline-flex w-32 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition ${
+                className={`button-focus inline-flex w-auto shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 lg:w-32 ${
                   currentPath === item.path
                     ? "bg-indigo-500 text-white shadow-sm"
                     : "text-slate-300 hover:bg-slate-800 hover:text-white"
