@@ -85,12 +85,19 @@ function validateUsernameFormat(rawUsername: string): string {
 }
 
 export async function fetchSprint0FirestoreStatus(): Promise<Sprint0StatusResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/sprint0/status`, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/sprint0/status`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+    });
+  } catch {
+    throw new Error(
+      'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.'
+    );
+  }
 
   const text = await response.text();
   let payload: Sprint0StatusResponse;
