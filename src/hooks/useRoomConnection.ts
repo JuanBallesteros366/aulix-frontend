@@ -31,6 +31,8 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [notice, setNotice] = useState('');
+  const [renamedTo, setRenamedTo] = useState<string | null>(null);
+  const [roomDeleted, setRoomDeleted] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const retryRef = useRef<() => void>(() => undefined);
   const noticeTimer = useRef<number | undefined>(undefined);
@@ -46,6 +48,8 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     setHistoryStatus('loading');
     setHasMore(false);
     setLoadingOlder(false);
+    setRenamedTo(null);
+    setRoomDeleted(false);
     let historyLoaded = false;
 
     const socket = createRealtimeSocket(token);
@@ -117,6 +121,12 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
       if (m.roomId !== roomId) return;
       setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
     });
+    socket.on('room:updated', (data: { roomId: string; name: string }) => {
+      if (data.roomId === roomId) setRenamedTo(data.name);
+    });
+    socket.on('room:deleted', (data: { roomId: string }) => {
+      if (data.roomId === roomId) setRoomDeleted(true);
+    });
     socket.on('room:user-joined', (u: { displayName: string }) => showNotice(`${u.displayName} entró a la sala.`));
     socket.on('room:user-left', (u: { displayName: string }) => showNotice(`${u.displayName} salió de la sala.`));
 
@@ -162,6 +172,20 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     });
   }, [roomId, loadingOlder]);
 
+  /** El anfitrión avisa a la sala que cambió el nombre o que la eliminó (el servidor lo confirma en Firestore). */
+  const notifyRoomChange = useCallback(
+    (event: 'room:updated' | 'room:deleted'): Promise<void> =>
+      new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket || !socket.connected) {
+          resolve();
+          return;
+        }
+        socket.timeout(3000).emit(event, { roomId }, () => resolve());
+      }),
+    [roomId]
+  );
+
   const retryHistory = useCallback(() => retryRef.current(), []);
 
   return {
@@ -174,6 +198,9 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     loadingOlder,
     loadOlder,
     retryHistory,
+    renamedTo,
+    roomDeleted,
+    notifyRoomChange,
     notice,
     sendMessage,
     socketRef,
