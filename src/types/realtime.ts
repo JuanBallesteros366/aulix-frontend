@@ -30,3 +30,10 @@ export interface SendResult {
   ok: boolean;
   error?: string;
 }
+
+export interface HistoryResponse {
+  ok: boolean;
+  messages?: ChatMessage[];
+  hasMore?: boolean;
+  error?: string;
+}

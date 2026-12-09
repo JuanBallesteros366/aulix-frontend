@@ -1,4 +1,4 @@
-import React, { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import React, { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   fetchSprint0FirestoreStatus,
   checkUsernameAvailabilityApi,
@@ -26,7 +26,7 @@ import {
 } from "./services/firebase";
 import { Sprint0FirestoreData } from "./types/status";
 import { Room, UserProfile } from "./types/auth";
-import { useRoomConnection } from "./hooks/useRoomConnection";
+import { useRoomConnection, HistoryStatus } from "./hooks/useRoomConnection";
 import type { ChatMessage, SendResult } from "./types/realtime";
 
 const SESSION_STORAGE_TOKEN_KEY = "aulix_auth_token";
@@ -2344,6 +2344,11 @@ function ChatPanel({
   currentUid,
   connected,
   notice,
+  historyStatus,
+  hasMore,
+  loadingOlder,
+  onLoadOlder,
+  onRetryHistory,
   onSend,
 }: {
   roomId: string;
@@ -2351,6 +2356,11 @@ function ChatPanel({
   currentUid: string;
   connected: boolean;
   notice: string;
+  historyStatus: HistoryStatus;
+  hasMore: boolean;
+  loadingOlder: boolean;
+  onLoadOlder: () => void;
+  onRetryHistory: () => void;
   onSend: (content: string) => Promise<SendResult>;
 }) {
   const [text, setText] = useState("");
@@ -2361,7 +2371,9 @@ function ChatPanel({
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const atBottomRef = useRef(true);
-  const prevLengthRef = useRef(0);
+  const prevLastIdRef = useRef<string | undefined>(undefined);
+  const prependRef = useRef<number | null>(null);
+  const [live, setLive] = useState(false);
 
   const scrollToBottom = () => {
     const el = listRef.current;
@@ -2375,11 +2387,19 @@ function ChatPanel({
     if (atBottomRef.current) setUnread(0);
   };
 
-  // Mensaje nuevo: si estás al final (o es tuyo) baja solo; si estás leyendo arriba, avisa sin moverte.
-  useEffect(() => {
-    const added = messages.length - prevLengthRef.current;
-    prevLengthRef.current = messages.length;
-    if (added <= 0) return;
+  // Mensaje nuevo al final: si estás abajo (o es tuyo) baja solo; si estás leyendo arriba, avisa sin moverte.
+  // Los mensajes anteriores que se cargan arriba no cuentan como nuevos y no mueven tu lectura.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (prependRef.current !== null && el) {
+      el.scrollTop += el.scrollHeight - prependRef.current;
+      prependRef.current = null;
+    }
+    const lastId = messages[messages.length - 1]?.id;
+    if (!lastId || lastId === prevLastIdRef.current) return;
+    const prevIndex = messages.findIndex((m) => m.id === prevLastIdRef.current);
+    const added = prevIndex === -1 ? messages.length : messages.length - 1 - prevIndex;
+    prevLastIdRef.current = lastId;
     const last = messages[messages.length - 1];
     if (atBottomRef.current || last.senderUid === currentUid) {
       scrollToBottom();
@@ -2388,6 +2408,21 @@ function ChatPanel({
       setUnread((value) => value + added);
     }
   }, [messages, currentUid]);
+
+  // El lector de pantalla solo anuncia los mensajes que llegan en vivo, no el historial completo.
+  useEffect(() => {
+    if (historyStatus === "ready" && !loadingOlder) {
+      const timer = window.setTimeout(() => setLive(true), 800);
+      return () => window.clearTimeout(timer);
+    }
+    setLive(false);
+    return undefined;
+  }, [historyStatus, loadingOlder]);
+
+  const handleLoadOlder = () => {
+    prependRef.current = listRef.current ? listRef.current.scrollHeight : null;
+    onLoadOlder();
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2431,13 +2466,49 @@ function ChatPanel({
           ref={listRef}
           onScroll={handleScroll}
           role="log"
-          aria-live="polite"
+          aria-live={live ? "polite" : "off"}
           aria-relevant="additions"
           aria-label="Mensajes de la sala"
           tabIndex={0}
           className="button-focus h-[420px] space-y-3 overflow-y-auto rounded-2xl bg-white p-3 sm:p-4"
         >
-          {messages.length === 0 && (
+          {historyStatus === "loading" && (
+            <li role="status" className="grid h-full place-items-center text-center text-sm font-semibold text-slate-400">
+              <span className="flex items-center gap-3">
+                <span className="size-4 animate-spin rounded-full border-2 border-slate-600 border-t-indigo-500" aria-hidden="true" />
+                Cargando mensajes...
+              </span>
+            </li>
+          )}
+          {historyStatus === "error" && (
+            <li className="grid h-full place-items-center text-center">
+              <div>
+                <p role="alert" className="text-base font-bold text-red-700">
+                  No pudimos cargar los mensajes. Reintenta.
+                </p>
+                <button
+                  type="button"
+                  onClick={onRetryHistory}
+                  className="button-focus mt-3 min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
+                >
+                  Reintentar
+                </button>
+              </div>
+            </li>
+          )}
+          {historyStatus === "ready" && hasMore && (
+            <li className="text-center">
+              <button
+                type="button"
+                onClick={handleLoadOlder}
+                disabled={loadingOlder}
+                className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+              >
+                {loadingOlder ? "Cargando mensajes anteriores..." : "Cargar mensajes anteriores"}
+              </button>
+            </li>
+          )}
+          {historyStatus === "ready" && messages.length === 0 && (
             <li className="grid h-full place-items-center text-center">
               <div>
                 <p className="text-base font-bold text-white">Aún no hay mensajes. Escribe el primero.</p>
@@ -2693,6 +2764,11 @@ function RoomPage({
                 currentUid={user.uid}
                 connected={realtime.status === "connected"}
                 notice={realtime.notice}
+                historyStatus={realtime.historyStatus}
+                hasMore={realtime.hasMore}
+                loadingOlder={realtime.loadingOlder}
+                onLoadOlder={realtime.loadOlder}
+                onRetryHistory={realtime.retryHistory}
                 onSend={realtime.sendMessage}
               />
 
