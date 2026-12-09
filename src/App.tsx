@@ -11,6 +11,8 @@ import {
   createRoomApi,
   fetchRoomsApi,
   fetchRoomApi,
+  updateRoomApi,
+  deleteRoomApi,
   registerViaBackendAuthApi,
   loginViaBackendAuthApi,
   ApiFieldError,
@@ -241,6 +243,7 @@ function GoogleMark() {
 
 const FLASH_NOTICE_KEY = "aulix_flash_notice";
 const RETURN_TO_KEY = "aulix_return_to";
+const DASHBOARD_FLASH_KEY = "aulix_flash_dashboard";
 
 function FieldErrorAlert({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -1428,6 +1431,20 @@ function DashboardPage({
   const [rooms, setRooms] = useState<Room[]>([]);
   const [roomsStatus, setRoomsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [reloadKey, setReloadKey] = useState(0);
+  const [flash, setFlash] = useState(() => {
+    try {
+      const text = sessionStorage.getItem(DASHBOARD_FLASH_KEY) || "";
+      sessionStorage.removeItem(DASHBOARD_FLASH_KEY);
+      return text;
+    } catch {
+      return "";
+    }
+  });
+  useEffect(() => {
+    if (!flash) return undefined;
+    const timer = window.setTimeout(() => setFlash(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
   const logoutRef = useRef(onLogout);
   logoutRef.current = onLogout;
 
@@ -1494,6 +1511,12 @@ function DashboardPage({
             </div>
           </div>
         </section>
+
+        <div role="status" aria-live="polite">
+          {flash && (
+            <p className="mb-6 rounded-2xl bg-emerald-500 px-5 py-3 text-sm font-bold text-[#064e3b]">{flash}</p>
+          )}
+        </div>
 
         <section aria-labelledby="rooms-title">
           <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -2598,6 +2621,272 @@ function ChatPanel({
   );
 }
 
+function DialogFrame({
+  titleId,
+  descId,
+  busy,
+  onClose,
+  initialFocus,
+  children,
+}: {
+  titleId: string;
+  descId?: string;
+  busy?: boolean;
+  onClose: () => void;
+  initialFocus: React.RefObject<HTMLElement>;
+  children: React.ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    initialFocus.current?.focus();
+    return () => {
+      previous?.focus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (!busyRef.current) onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex='-1'])"
+    );
+    if (!focusables || focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !dialogRef.current?.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !dialogRef.current?.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-[#0b1b3a]/60 px-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        onKeyDown={handleKeyDown}
+        className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function EditRoomDialog({
+  currentName,
+  token,
+  roomId,
+  onClose,
+  onSaved,
+  onLogout,
+}: {
+  currentName: string;
+  token: string;
+  roomId: string;
+  onClose: () => void;
+  onSaved: (room: Room) => void;
+  onLogout: () => void;
+}) {
+  const [name, setName] = useState(currentName);
+  const [fieldError, setFieldError] = useState("");
+  const [generalError, setGeneralError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading) return;
+    const clean = name.replace(/\s+/g, " ").trim();
+    setGeneralError("");
+    if (clean.length < 3 || clean.length > 40) {
+      setFieldError("Escribe un nombre de entre 3 y 40 caracteres.");
+      inputRef.current?.focus();
+      return;
+    }
+    setFieldError("");
+    setLoading(true);
+    try {
+      const room = await updateRoomApi(token, roomId, clean);
+      onSaved(room);
+    } catch (err) {
+      setLoading(false);
+      if (err instanceof ApiFieldError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      if (err instanceof ApiFieldError && err.status === 400 && err.field === "name") {
+        setFieldError(err.message);
+        inputRef.current?.focus();
+        return;
+      }
+      if (err instanceof ApiFieldError && (err.status === 403 || err.status === 404)) {
+        setGeneralError(err.message);
+        return;
+      }
+      setGeneralError("No pudimos guardar el nombre. Inténtalo de nuevo.");
+    }
+  };
+
+  return (
+    <DialogFrame titleId="editar-sala-titulo" busy={loading} onClose={onClose} initialFocus={inputRef}>
+      <form noValidate onSubmit={handleSubmit}>
+        <h2 id="editar-sala-titulo" className="text-xl font-extrabold text-white">
+          Editar nombre de la sala
+        </h2>
+        <div aria-live="assertive">
+          {generalError && (
+            <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{generalError}</p>
+          )}
+        </div>
+        <label htmlFor="edit-room-name" className="mt-4 block text-sm font-bold text-white">
+          Nombre de la sala
+        </label>
+        <input
+          id="edit-room-name"
+          ref={inputRef}
+          type="text"
+          value={name}
+          autoComplete="off"
+          aria-invalid={fieldError ? true : undefined}
+          aria-describedby={fieldError ? "edit-room-hint edit-room-error" : "edit-room-hint"}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (fieldError) setFieldError("");
+          }}
+          className={`login-focus mt-2 h-12 w-full rounded-xl border bg-white px-4 text-[15px] text-slate-100 ${
+            fieldError ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-600 hover:border-slate-500"
+          }`}
+        />
+        <p id="edit-room-hint" className="mt-2 text-sm text-slate-400">
+          Entre 3 y 40 caracteres.
+        </p>
+        <div id="edit-room-error" role="alert">
+          {fieldError && <p className="mt-1 text-sm font-semibold text-red-700">{fieldError}</p>}
+        </div>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={loading}
+            className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {loading ? "Guardando..." : "Guardar"}
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
+  );
+}
+
+function DeleteRoomDialog({
+  loading,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  loading: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  return (
+    <DialogFrame
+      titleId="eliminar-sala-titulo"
+      descId="eliminar-sala-texto"
+      busy={loading}
+      onClose={onCancel}
+      initialFocus={cancelRef}
+    >
+      <h2 id="eliminar-sala-titulo" className="text-xl font-extrabold text-white">
+        ¿Eliminar esta sala?
+      </h2>
+      <p id="eliminar-sala-texto" className="mt-3 text-sm leading-relaxed text-slate-400">
+        Se borrarán la sala y todos sus mensajes. Los participantes saldrán de la sala. Esta acción no se puede
+        deshacer.
+      </p>
+      <div aria-live="assertive">
+        {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">{error}</p>}
+      </div>
+      <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <button
+          ref={cancelRef}
+          type="button"
+          onClick={onCancel}
+          disabled={loading}
+          className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500 disabled:opacity-60"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={loading}
+          className="button-focus min-h-[44px] rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-[#fff] hover:bg-red-800 disabled:opacity-70"
+        >
+          {loading ? "Eliminando..." : "Sí, eliminar sala"}
+        </button>
+      </div>
+    </DialogFrame>
+  );
+}
+
+function RoomDeletedDialog({ onExit }: { onExit: () => void }) {
+  const exitRef = useRef<HTMLButtonElement>(null);
+  return (
+    <DialogFrame titleId="sala-eliminada-titulo" descId="sala-eliminada-texto" onClose={onExit} initialFocus={exitRef}>
+      <h2 id="sala-eliminada-titulo" className="text-xl font-extrabold text-white">
+        El anfitrión eliminó esta sala
+      </h2>
+      <p id="sala-eliminada-texto" className="mt-3 text-sm leading-relaxed text-slate-400">
+        La sala y sus mensajes ya no están disponibles. Puedes volver al panel y crear o unirte a otra sala.
+      </p>
+      <div className="mt-6 flex justify-end">
+        <button
+          ref={exitRef}
+          type="button"
+          onClick={onExit}
+          className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
+        >
+          Ir al panel
+        </button>
+      </div>
+    </DialogFrame>
+  );
+}
+
 function RoomPage({
   user,
   token,
@@ -2644,6 +2933,62 @@ function RoomPage({
   }, [room]);
 
   const realtime = useRoomConnection(token, roomId, status === "ready");
+
+  const [dialog, setDialog] = useState<"none" | "edit" | "delete">("none");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [roomNotice, setRoomNotice] = useState("");
+  const noticeTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
+
+  const showRoomNotice = (text: string) => {
+    setRoomNotice(text);
+    window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setRoomNotice(""), 6000);
+  };
+
+  // Un participante ve el nombre nuevo cuando el anfitrión lo cambia.
+  useEffect(() => {
+    if (realtime.renamedTo === null) return;
+    const newName = realtime.renamedTo;
+    setRoom((prev) => (prev ? { ...prev, name: newName } : prev));
+    if (room?.role === "member") showRoomNotice("El anfitrión cambió el nombre de la sala.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [realtime.renamedTo]);
+
+  const handleRoomSaved = async (updated: Room) => {
+    setRoom((prev) => (prev ? { ...prev, name: updated.name } : prev));
+    setDialog("none");
+    showRoomNotice("Nombre actualizado.");
+    await realtime.notifyRoomChange("room:updated");
+  };
+
+  const handleDeleteRoom = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteRoomApi(token, roomId);
+      await realtime.notifyRoomChange("room:deleted");
+      try {
+        sessionStorage.setItem(DASHBOARD_FLASH_KEY, "Sala eliminada.");
+      } catch {
+        // Sin almacenamiento disponible
+      }
+      navigateTo("/dashboard");
+    } catch (err) {
+      setDeleting(false);
+      if (err instanceof ApiFieldError && err.status === 401) {
+        onLogout();
+        return;
+      }
+      setDeleteError(
+        err instanceof ApiFieldError && (err.status === 403 || err.status === 404)
+          ? err.message
+          : "No pudimos eliminar la sala. Inténtalo de nuevo."
+      );
+    }
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
@@ -2704,13 +3049,39 @@ function RoomPage({
                     <p className="mt-1 text-sm text-slate-400">Anfitrión: {room.ownerName}</p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigateTo("/dashboard")}
-                  className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
-                >
-                  Salir de la sala
-                </button>
+                <div className="flex flex-wrap gap-3">
+                  {room.role === "host" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setDialog("edit")}
+                        className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
+                      >
+                        Editar nombre
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError("");
+                          setDialog("delete");
+                        }}
+                        className="button-focus min-h-[44px] rounded-xl border border-red-700 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50"
+                      >
+                        Eliminar sala
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigateTo("/dashboard")}
+                    className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
+                  >
+                    Salir de la sala
+                  </button>
+                </div>
+              </div>
+              <div role="status" aria-live="polite" className="min-h-[1.25rem]">
+                {roomNotice && <p className="mt-3 text-sm font-bold text-emerald-300">{roomNotice}</p>}
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <p className="text-sm text-slate-400">
@@ -2805,6 +3176,28 @@ function RoomPage({
                 </ul>
               </aside>
             </div>
+
+            {dialog === "edit" && (
+              <EditRoomDialog
+                currentName={room.name}
+                token={token}
+                roomId={room.id}
+                onClose={() => setDialog("none")}
+                onSaved={handleRoomSaved}
+                onLogout={onLogout}
+              />
+            )}
+            {dialog === "delete" && (
+              <DeleteRoomDialog
+                loading={deleting}
+                error={deleteError}
+                onCancel={() => setDialog("none")}
+                onConfirm={handleDeleteRoom}
+              />
+            )}
+            {realtime.roomDeleted && room.role === "member" && (
+              <RoomDeletedDialog onExit={() => navigateTo("/dashboard")} />
+            )}
           </>
         )}
       </main>

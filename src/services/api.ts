@@ -503,7 +503,13 @@ export async function deleteAccountApi(idToken: string): Promise<void> {
 async function roomsRequest<T>(
   path: string,
   idToken: string,
-  options: { method?: string; body?: unknown; networkMessage: string; fallbackMessage: string }
+  options: {
+    method?: string;
+    body?: unknown;
+    networkMessage: string;
+    fallbackMessage: string;
+    expectData?: boolean;
+  }
 ): Promise<T> {
   try {
     const response = await fetchWithTimeout(`${API_BASE_URL}${path}`, {
@@ -526,7 +532,8 @@ async function roomsRequest<T>(
       payload = {};
     }
 
-    if (!response.ok || !payload.ok || payload.data === undefined) {
+    const needsData = options.expectData !== false;
+    if (!response.ok || !payload.ok || (needsData && payload.data === undefined)) {
       const fromApi = Boolean(payload.error) && response.status < 502;
       throw new ApiFieldError(
         fromApi ? (payload.error as string) : options.fallbackMessage,
@@ -534,7 +541,7 @@ async function roomsRequest<T>(
         payload.field
       );
     }
-    return payload.data;
+    return payload.data as T;
   } catch (err) {
     if (err instanceof ApiFieldError) {
       throw err;
@@ -563,5 +570,23 @@ export function fetchRoomApi(idToken: string, roomId: string): Promise<Room> {
   return roomsRequest<Room>(`/api/rooms/${encodeURIComponent(roomId)}`, idToken, {
     networkMessage: 'No pudimos cargar la sala. Reintenta.',
     fallbackMessage: 'No pudimos cargar la sala. Reintenta.',
+  });
+}
+
+export function updateRoomApi(idToken: string, roomId: string, name: string): Promise<Room> {
+  return roomsRequest<Room>(`/api/rooms/${encodeURIComponent(roomId)}`, idToken, {
+    method: 'PUT',
+    body: { name },
+    networkMessage: 'No pudimos guardar el nombre. Inténtalo de nuevo.',
+    fallbackMessage: 'No pudimos guardar el nombre. Inténtalo de nuevo.',
+  });
+}
+
+export function deleteRoomApi(idToken: string, roomId: string): Promise<void> {
+  return roomsRequest<void>(`/api/rooms/${encodeURIComponent(roomId)}`, idToken, {
+    method: 'DELETE',
+    expectData: false,
+    networkMessage: 'No pudimos eliminar la sala. Inténtalo de nuevo.',
+    fallbackMessage: 'No pudimos eliminar la sala. Inténtalo de nuevo.',
   });
 }
