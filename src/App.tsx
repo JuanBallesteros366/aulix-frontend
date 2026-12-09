@@ -27,6 +27,7 @@ import {
 import { Sprint0FirestoreData } from "./types/status";
 import { Room, UserProfile } from "./types/auth";
 import { useRoomConnection } from "./hooks/useRoomConnection";
+import type { ChatMessage, SendResult } from "./types/realtime";
 
 const SESSION_STORAGE_TOKEN_KEY = "aulix_auth_token";
 const SESSION_STORAGE_USER_KEY = "aulix_auth_user";
@@ -2329,6 +2330,203 @@ function SalaPage({
   );
 }
 
+const MAX_CHAT_LENGTH = 1000;
+
+function formatMessageTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+}
+
+function ChatPanel({
+  roomId,
+  messages,
+  currentUid,
+  connected,
+  notice,
+  onSend,
+}: {
+  roomId: string;
+  messages: ChatMessage[];
+  currentUid: string;
+  connected: boolean;
+  notice: string;
+  onSend: (content: string) => Promise<SendResult>;
+}) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const atBottomRef = useRef(true);
+  const prevLengthRef = useRef(0);
+
+  const scrollToBottom = () => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  const handleScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (atBottomRef.current) setUnread(0);
+  };
+
+  // Mensaje nuevo: si estás al final (o es tuyo) baja solo; si estás leyendo arriba, avisa sin moverte.
+  useEffect(() => {
+    const added = messages.length - prevLengthRef.current;
+    prevLengthRef.current = messages.length;
+    if (added <= 0) return;
+    const last = messages[messages.length - 1];
+    if (atBottomRef.current || last.senderUid === currentUid) {
+      scrollToBottom();
+      setUnread(0);
+    } else {
+      setUnread((value) => value + added);
+    }
+  }, [messages, currentUid]);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (sending) return;
+    const content = text.trim();
+    if (!content) {
+      setError("Escribe un mensaje antes de enviarlo.");
+      inputRef.current?.focus();
+      return;
+    }
+    if (content.length > MAX_CHAT_LENGTH) {
+      setError(`El mensaje es muy largo. Máximo ${MAX_CHAT_LENGTH} caracteres.`);
+      inputRef.current?.focus();
+      return;
+    }
+    setError("");
+    setSending(true);
+    const result = await onSend(content);
+    setSending(false);
+    if (result.ok) {
+      setText("");
+      setFailed(false);
+      inputRef.current?.focus();
+    } else {
+      setFailed(true);
+      setError(result.error || "No pudimos enviar tu mensaje. Inténtalo de nuevo.");
+    }
+  };
+
+  return (
+    <section
+      aria-labelledby="chat-titulo"
+      className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6"
+    >
+      <h2 id="chat-titulo" className="text-lg font-bold text-white">
+        Chat de la sala
+      </h2>
+
+      <div className="relative mt-3">
+        <ul
+          ref={listRef}
+          onScroll={handleScroll}
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-label="Mensajes de la sala"
+          tabIndex={0}
+          className="button-focus h-[420px] space-y-3 overflow-y-auto rounded-2xl bg-white p-3 sm:p-4"
+        >
+          {messages.length === 0 && (
+            <li className="grid h-full place-items-center text-center">
+              <div>
+                <p className="text-base font-bold text-white">Aún no hay mensajes. Escribe el primero.</p>
+                <p className="mt-1 text-sm text-slate-400">
+                  Comparte el ID <strong className="text-white">{roomId}</strong> para invitar a tus compañeros.
+                </p>
+              </div>
+            </li>
+          )}
+          {messages.map((m) => {
+            const mine = m.senderUid === currentUid;
+            return (
+              <li key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
+                    mine ? "bg-indigo-500 text-white" : "bg-slate-900 text-slate-100"
+                  }`}
+                >
+                  <p className="text-xs font-bold">
+                    {mine ? "Tú" : m.senderName}
+                    <span aria-hidden="true"> · </span>
+                    <time dateTime={m.createdAt} className="font-semibold">
+                      {formatMessageTime(m.createdAt)}
+                    </time>
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {unread > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              scrollToBottom();
+              setUnread(0);
+              atBottomRef.current = true;
+            }}
+            className="button-focus absolute bottom-3 left-1/2 min-h-[44px] -translate-x-1/2 rounded-full bg-indigo-500 px-5 py-2 text-sm font-bold text-white shadow-lg hover:bg-indigo-400"
+          >
+            Mensajes nuevos ↓
+          </button>
+        )}
+      </div>
+
+      <p aria-hidden="true" className="mt-2 min-h-[1.25rem] text-sm font-semibold text-indigo-400">
+        {notice}
+      </p>
+
+      <form noValidate onSubmit={handleSubmit} className="mt-1">
+        <label htmlFor="chat-input" className="sr-only">
+          Escribe un mensaje
+        </label>
+        <div className="flex flex-wrap gap-3 sm:flex-nowrap">
+          <input
+            id="chat-input"
+            ref={inputRef}
+            type="text"
+            value={text}
+            autoComplete="off"
+            placeholder="Escribe un mensaje"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "chat-error" : undefined}
+            onChange={(event) => {
+              setText(event.target.value);
+              if (error) setError("");
+              if (failed) setFailed(false);
+            }}
+            className={`login-focus h-12 min-w-0 flex-1 rounded-xl border bg-white px-4 text-[15px] text-slate-100 placeholder:text-slate-500 ${
+              error ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-600 hover:border-slate-500"
+            }`}
+          />
+          <button
+            type="submit"
+            disabled={sending || !connected}
+            className="button-focus min-h-[48px] rounded-xl bg-indigo-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+          >
+            {sending ? "Enviando..." : failed ? "Reintentar" : "Enviar"}
+          </button>
+        </div>
+        <div id="chat-error" role="alert">
+          {error && <p className="mt-2 text-sm font-semibold text-red-700">{error}</p>}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function RoomPage({
   user,
   token,
@@ -2489,18 +2687,14 @@ function RoomPage({
             )}
 
             <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_280px]">
-              <section
-                aria-labelledby="sala-compartir-titulo"
-                className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
-              >
-                <h2 id="sala-compartir-titulo" className="text-lg font-bold text-white">
-                  Invita a tus compañeros
-                </h2>
-                <p className="mt-2 text-sm text-slate-400">
-                  Comparte el ID <strong className="text-white">{room.id}</strong> para que se unan desde la opción
-                  «Unirme a una sala».
-                </p>
-              </section>
+              <ChatPanel
+                roomId={room.id}
+                messages={realtime.messages}
+                currentUid={user.uid}
+                connected={realtime.status === "connected"}
+                notice={realtime.notice}
+                onSend={realtime.sendMessage}
+              />
 
               <aside
                 aria-labelledby="participantes-titulo"

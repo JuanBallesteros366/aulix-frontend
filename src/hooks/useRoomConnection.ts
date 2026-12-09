@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { createRealtimeSocket } from '../services/realtime';
-import type { Participant, RoomJoinAck } from '../types/realtime';
+import type { ChatMessage, Participant, RoomJoinAck, SendResult } from '../types/realtime';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -18,6 +18,7 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [joinError, setJoinError] = useState<JoinError | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [notice, setNotice] = useState('');
   const socketRef = useRef<Socket | null>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
@@ -27,6 +28,7 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     setStatus('connecting');
     setJoinError(null);
     setParticipants([]);
+    setMessages([]);
 
     const socket = createRealtimeSocket(token);
     socketRef.current = socket;
@@ -72,6 +74,10 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     socket.on('room:participants', (data: { roomId: string; participants: Participant[] }) => {
       if (data.roomId === roomId) setParticipants(data.participants);
     });
+    socket.on('chat:message', (m: ChatMessage) => {
+      if (m.roomId !== roomId) return;
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+    });
     socket.on('room:user-joined', (u: { displayName: string }) => showNotice(`${u.displayName} entró a la sala.`));
     socket.on('room:user-left', (u: { displayName: string }) => showNotice(`${u.displayName} salió de la sala.`));
 
@@ -83,5 +89,25 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     };
   }, [token, roomId, enabled]);
 
-  return { status, joinError, participants, notice, socketRef };
+  /** Envía un mensaje a la sala. El servidor lo guarda y lo reparte a todos (también a quien lo envía). */
+  const sendMessage = useCallback(
+    (content: string): Promise<SendResult> =>
+      new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket || !socket.connected) {
+          resolve({ ok: false, error: 'No hay conexión con la sala. Espera a que se reconecte.' });
+          return;
+        }
+        socket.timeout(8000).emit('chat:message', { roomId, content }, (err: unknown, ack: SendResult) => {
+          if (err || !ack) {
+            resolve({ ok: false, error: 'No pudimos enviar tu mensaje. Inténtalo de nuevo.' });
+            return;
+          }
+          resolve(ack);
+        });
+      }),
+    [roomId]
+  );
+
+  return { status, joinError, participants, messages, notice, sendMessage, socketRef };
 }

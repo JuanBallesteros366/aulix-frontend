@@ -15,3 +15,18 @@ export interface RoomJoinAck {
   role?: 'host' | 'member';
   participants?: Participant[];
 }
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  content: string;
+  senderUid: string;
+  senderName: string;
+  createdAt: string;
+  ts: number;
+}
+
+export interface SendResult {
+  ok: boolean;
+  error?: string;
+}
