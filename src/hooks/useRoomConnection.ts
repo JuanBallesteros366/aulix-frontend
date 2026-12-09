@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { createRealtimeSocket } from '../services/realtime';
-import type { ChatMessage, Participant, RoomJoinAck, SendResult } from '../types/realtime';
+import type { ChatMessage, HistoryResponse, Participant, RoomJoinAck, SendResult } from '../types/realtime';
+
+export type HistoryStatus = 'loading' | 'ready' | 'error';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -14,14 +16,26 @@ export interface JoinError {
  * Conecta con el servidor de tiempo real, entra a la sala y mantiene al día
  * la lista de participantes. Si la conexión se cae, vuelve a entrar sola.
  */
+function mergeMessages(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const m of [...a, ...b]) byId.set(m.id, m);
+  return [...byId.values()].sort((x, y) => x.ts - y.ts);
+}
+
 export function useRoomConnection(token: string, roomId: string, enabled: boolean) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [joinError, setJoinError] = useState<JoinError | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<HistoryStatus>('loading');
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [notice, setNotice] = useState('');
   const socketRef = useRef<Socket | null>(null);
+  const retryRef = useRef<() => void>(() => undefined);
   const noticeTimer = useRef<number | undefined>(undefined);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
 
   useEffect(() => {
     if (!enabled) return;
@@ -29,6 +43,10 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     setJoinError(null);
     setParticipants([]);
     setMessages([]);
+    setHistoryStatus('loading');
+    setHasMore(false);
+    setLoadingOlder(false);
+    let historyLoaded = false;
 
     const socket = createRealtimeSocket(token);
     socketRef.current = socket;
@@ -52,7 +70,28 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
         setJoinError(null);
         setParticipants(ack.participants || []);
         setStatus('connected');
+        loadLatest();
       });
+    };
+
+    // Últimos 50 mensajes. Si la conexión se cae y vuelve, recupera los que se perdieron.
+    const loadLatest = () => {
+      socket.emit('chat:history', { roomId }, (res: HistoryResponse) => {
+        if (!res?.ok) {
+          if (!historyLoaded) setHistoryStatus('error');
+          return;
+        }
+        setMessages((prev) => mergeMessages(prev, res.messages || []));
+        if (!historyLoaded) {
+          setHasMore(Boolean(res.hasMore));
+          historyLoaded = true;
+        }
+        setHistoryStatus('ready');
+      });
+    };
+    retryRef.current = () => {
+      setHistoryStatus('loading');
+      loadLatest();
     };
 
     socket.on('connect', join);
@@ -109,5 +148,34 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     [roomId]
   );
 
-  return { status, joinError, participants, messages, notice, sendMessage, socketRef };
+  /** Carga los 50 mensajes anteriores al más antiguo que ya se ve. */
+  const loadOlder = useCallback(() => {
+    const socket = socketRef.current;
+    const oldest = messagesRef.current[0];
+    if (!socket || !socket.connected || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    socket.timeout(8000).emit('chat:history', { roomId, before: oldest.ts }, (err: unknown, res: HistoryResponse) => {
+      setLoadingOlder(false);
+      if (err || !res?.ok) return;
+      setMessages((prev) => mergeMessages(res.messages || [], prev));
+      setHasMore(Boolean(res.hasMore));
+    });
+  }, [roomId, loadingOlder]);
+
+  const retryHistory = useCallback(() => retryRef.current(), []);
+
+  return {
+    status,
+    joinError,
+    participants,
+    messages,
+    historyStatus,
+    hasMore,
+    loadingOlder,
+    loadOlder,
+    retryHistory,
+    notice,
+    sendMessage,
+    socketRef,
+  };
 }
