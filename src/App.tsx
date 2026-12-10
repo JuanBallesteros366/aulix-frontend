@@ -2143,7 +2143,7 @@ function JoinRoomCard({
       noValidate
       onSubmit={handleSubmit}
       aria-labelledby="unirse-sala-titulo"
-      className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 sm:p-8"
+      className="flex flex-col rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 sm:p-8"
     >
       <h2 id="unirse-sala-titulo" className="text-xl font-bold text-white">
         Unirme a una sala
@@ -2173,7 +2173,7 @@ function JoinRoomCard({
         spellCheck={false}
         placeholder="AUL-7X4Q"
         aria-invalid={fieldError ? true : undefined}
-        aria-describedby={fieldError ? "join-room-error" : undefined}
+        aria-describedby={fieldError ? "join-room-hint join-room-error" : "join-room-hint"}
         onChange={(event) => {
           setId(event.target.value);
           if (fieldError) setFieldError("");
@@ -2183,15 +2183,18 @@ function JoinRoomCard({
           fieldError ? "border-red-500 ring-1 ring-red-500/30" : "border-slate-600 hover:border-slate-500"
         }`}
       />
+      <p id="join-room-hint" className="mt-2 text-sm text-slate-400">
+        Empieza con AUL- y tiene 4 letras o números.
+      </p>
       <div id="join-room-error" role="alert">
         {fieldError && <p className="mt-2 text-sm font-semibold text-red-700">{fieldError}</p>}
       </div>
 
-      <div className="mt-6">
+      <div className="mt-auto pt-6">
         <button
           type="submit"
           disabled={loading}
-          className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+          className="button-focus min-h-[44px] min-w-[9rem] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
         >
           {loading ? (
             <span className="inline-flex items-center gap-2">
@@ -2272,12 +2275,12 @@ function SalaPage({
       >
         <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Sala</h1>
 
-        <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        <div className="mt-6 grid items-stretch gap-6 lg:grid-cols-2">
         <form
           noValidate
           onSubmit={handleSubmit}
           aria-labelledby="nueva-sala-titulo"
-          className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 sm:p-8"
+          className="flex flex-col rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 sm:p-8"
         >
           <h2 id="nueva-sala-titulo" className="text-xl font-bold text-white">
             Nueva sala de estudio
@@ -2321,8 +2324,8 @@ function SalaPage({
             {fieldError && <p className="mt-1 text-sm font-semibold text-red-700">{fieldError}</p>}
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button type="submit" disabled={loading} className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60">
+          <div className="mt-auto flex flex-wrap gap-3 pt-6">
+            <button type="submit" disabled={loading} className="button-focus min-h-[44px] min-w-[9rem] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60">
               {loading ? (
                 <span className="inline-flex items-center gap-2">
                   <span
