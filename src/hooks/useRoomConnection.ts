@@ -119,7 +119,8 @@ export function useRoomConnection(token: string, roomId: string, enabled: boolea
     });
     socket.on('chat:message', (m: ChatMessage) => {
       if (m.roomId !== roomId) return;
-      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      // Se ordena por la marca del servidor: si dos mensajes llegan juntos, quedan en el mismo orden que en el historial.
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m].sort((a, b) => a.ts - b.ts)));
     });
     socket.on('room:updated', (data: { roomId: string; name: string }) => {
       if (data.roomId === roomId) setRenamedTo(data.name);
