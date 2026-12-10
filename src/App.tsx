@@ -2394,7 +2394,7 @@ function ChatPanel({
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
   const [unread, setUnread] = useState(0);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const atBottomRef = useRef(true);
   const prevLastIdRef = useRef<string | undefined>(undefined);
@@ -2488,7 +2488,7 @@ function ChatPanel({
       </h2>
 
       <div className="relative mt-3">
-        <ul
+        <div
           ref={listRef}
           onScroll={handleScroll}
           role="log"
@@ -2496,8 +2496,9 @@ function ChatPanel({
           aria-relevant="additions"
           aria-label="Mensajes de la sala"
           tabIndex={0}
-          className="button-focus h-[420px] space-y-3 overflow-y-auto rounded-2xl bg-white p-3 sm:p-4"
+          className="button-focus h-[420px] overflow-y-auto rounded-2xl bg-white p-3 sm:p-4"
         >
+          <ul className="h-full space-y-3">
           {historyStatus === "loading" && (
             <li role="status" className="grid h-full place-items-center text-center text-sm font-semibold text-slate-400">
               <span className="flex items-center gap-3">
@@ -2565,7 +2566,8 @@ function ChatPanel({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
         {unread > 0 && (
           <button
             type="button"
