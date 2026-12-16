@@ -29,6 +29,8 @@ import {
 import { Sprint0FirestoreData } from "./types/status";
 import { Room, UserProfile } from "./types/auth";
 import { useRoomConnection, HistoryStatus } from "./hooks/useRoomConnection";
+import { useVideoCall } from "./hooks/useVideoCall";
+import { VideoCall } from "./components/VideoCall";
 import type { ChatMessage, SendResult } from "./types/realtime";
 
 const SESSION_STORAGE_TOKEN_KEY = "aulix_auth_token";
@@ -2938,6 +2940,19 @@ function RoomPage({
   }, [room]);
 
   const realtime = useRoomConnection(token, roomId, status === "ready");
+  const call = useVideoCall({
+    socketRef: realtime.socketRef,
+    token,
+    roomId,
+    selfUid: user.uid,
+    connected: realtime.status === "connected",
+    enabled: status === "ready",
+  });
+
+  // Un solo nombre por persona en toda la sala: el anfitrión se muestra con su nombre completo, igual que en el encabezado.
+  const displayNameOf = (uid: string, fallback: string) =>
+    room && uid === room.ownerUid && room.ownerName ? room.ownerName : fallback;
+  const namedMessages = realtime.messages.map((m) => ({ ...m, senderName: displayNameOf(m.senderUid, m.senderName) }));
 
   const [dialog, setDialog] = useState<"none" | "edit" | "delete">("none");
   const [deleting, setDeleting] = useState(false);
@@ -3133,10 +3148,14 @@ function RoomPage({
               </div>
             )}
 
+            <div className="mt-6">
+              <VideoCall call={call} selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
+            </div>
+
             <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_280px]">
               <ChatPanel
                 roomId={room.id}
-                messages={realtime.messages}
+                messages={namedMessages}
                 currentUid={user.uid}
                 connected={realtime.status === "connected"}
                 notice={realtime.notice}
@@ -3165,10 +3184,10 @@ function RoomPage({
                         className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-bold text-white"
                         aria-hidden="true"
                       >
-                        {p.displayName.charAt(0).toUpperCase()}
+                        {displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1 break-words text-sm font-semibold text-white">
-                        {p.displayName}
+                        {displayNameOf(p.uid, p.displayName)}
                         {p.uid === user.uid ? " (tú)" : ""}
                       </span>
                       {p.uid === room.ownerUid && (

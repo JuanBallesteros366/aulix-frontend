@@ -37,3 +37,23 @@ export interface HistoryResponse {
   hasMore?: boolean;
   error?: string;
 }
+
+export interface CallPeerInfo {
+  socketId: string;
+  uid: string;
+  displayName: string;
+  audio: boolean;
+  video: boolean;
+}
+
+export interface CallJoinAck {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  socketId?: string;
+  peers?: CallPeerInfo[];
+}
+
+export type WebRtcSignal =
+  | { type: 'offer' | 'answer'; sdp: string }
+  | { type: 'candidate'; candidate: RTCIceCandidateInit };
