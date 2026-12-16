@@ -590,3 +590,16 @@ export function deleteRoomApi(idToken: string, roomId: string): Promise<void> {
     fallbackMessage: 'No pudimos eliminar la sala. Inténtalo de nuevo.',
   });
 }
+
+export interface IceServersResponse {
+  iceServers: RTCIceServer[];
+  turn: boolean;
+}
+
+/** Servidores STUN/TURN para la videollamada. Las credenciales de TURN las entrega el servidor, no van en el código. */
+export function fetchIceServersApi(idToken: string): Promise<IceServersResponse> {
+  return roomsRequest<IceServersResponse>('/api/rtc/ice-servers', idToken, {
+    networkMessage: 'No pudimos preparar la videollamada. Revisa tu conexión.',
+    fallbackMessage: 'No pudimos preparar la videollamada. Inténtalo de nuevo.',
+  });
+}
