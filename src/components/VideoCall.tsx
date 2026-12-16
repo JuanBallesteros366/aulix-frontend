@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { RemotePeer, useVideoCall } from "../hooks/useVideoCall";
+import { useMicLevel } from "../hooks/useMicLevel";
 
 type Call = ReturnType<typeof useVideoCall>;
 
@@ -232,6 +233,8 @@ export function VideoCall({
 }) {
   const { phase } = call;
   const total = call.remotes.length + 1;
+  const audioTrack = call.localStream?.getAudioTracks()[0] || null;
+  const mic = useMicLevel(audioTrack, phase === "active" && call.micOn && call.hasMic);
 
   return (
     <section aria-labelledby="llamada-titulo" className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6">
@@ -375,6 +378,22 @@ export function VideoCall({
           <p aria-hidden="true" className="mt-2 text-center text-xs text-slate-400">
             {call.micOn ? "Micrófono activado" : "Micrófono silenciado"} · {call.camOn ? "Cámara activada" : "Cámara apagada"}
           </p>
+          {call.micOn && call.hasMic && (
+            <div aria-hidden="true" className="mx-auto mt-2 flex w-48 items-center gap-2">
+              <span className="text-xs font-semibold text-slate-400">Tu voz</span>
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-600">
+                <span className="block h-full rounded-full bg-emerald-300 transition-[width] duration-150" style={{ width: `${Math.round(mic.level * 100)}%` }} />
+              </span>
+            </div>
+          )}
+          <div role="status" aria-live="polite">
+            {mic.silent && call.micOn && (
+              <p className="mx-auto mt-3 max-w-xl rounded-xl border border-amber-300 bg-amber-100 px-4 py-3 text-sm font-bold text-amber-950">
+                No estamos recibiendo sonido de tu micrófono. Si estás hablando, revisa que ninguna otra aplicación lo
+                esté usando, que no esté silenciado en tu dispositivo y que sea el micrófono correcto.
+              </p>
+            )}
+          </div>
         </>
       )}
     </section>

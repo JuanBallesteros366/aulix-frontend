@@ -40,6 +40,8 @@ interface PeerEntry {
   localMuted: boolean;
 }
 
+const AUDIO_CONSTRAINTS: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302'] }];
 
 /** Videollamada P2P (malla) entre los participantes de la sala. La señalización pasa por Socket.IO. */
@@ -254,8 +256,8 @@ export function useVideoCall(options: {
       return false;
     }
     const attempts: MediaStreamConstraints[] = [
-      { audio: true, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } },
-      { audio: true },
+      { audio: AUDIO_CONSTRAINTS, video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } },
+      { audio: AUDIO_CONSTRAINTS },
       { video: true },
     ];
     for (let i = 0; i < attempts.length; i++) {
