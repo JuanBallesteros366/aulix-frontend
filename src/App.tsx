@@ -31,6 +31,7 @@ import { Room, UserProfile } from "./types/auth";
 import { useRoomConnection, HistoryStatus } from "./hooks/useRoomConnection";
 import { useVideoCall } from "./hooks/useVideoCall";
 import { VideoCall } from "./components/VideoCall";
+import { UiIcon, IconChip, RoomIllustration, EmptyChatIllustration } from "./components/UiIcon";
 import type { ChatMessage, SendResult } from "./types/realtime";
 
 const SESSION_STORAGE_TOKEN_KEY = "aulix_auth_token";
@@ -1396,8 +1397,9 @@ function CopyIdButton({ id }: { id: string }) {
         type="button"
         onClick={handleCopy}
         aria-label={`Copiar ID ${id}`}
-        className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-4 py-2 text-sm font-bold text-slate-100 hover:border-slate-500"
+        className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-600 bg-white px-4 py-2 text-sm font-bold text-slate-100 hover:border-slate-500"
       >
+        <UiIcon name="copy" />
         Copiar ID
       </button>
       <span
@@ -2485,7 +2487,8 @@ function ChatPanel({
       aria-labelledby="chat-titulo"
       className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6"
     >
-      <h2 id="chat-titulo" className="text-lg font-bold text-white">
+      <h2 id="chat-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
+        <IconChip name="chat" />
         Chat de la sala
       </h2>
 
@@ -2518,8 +2521,9 @@ function ChatPanel({
                 <button
                   type="button"
                   onClick={onRetryHistory}
-                  className="button-focus mt-3 min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
+                  className="button-focus mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
                 >
+                  <UiIcon name="refresh" />
                   Reintentar
                 </button>
               </div>
@@ -2540,7 +2544,8 @@ function ChatPanel({
           {historyStatus === "ready" && messages.length === 0 && (
             <li className="grid h-full place-items-center text-center">
               <div>
-                <p className="text-base font-bold text-white">Aún no hay mensajes. Escribe el primero.</p>
+                <EmptyChatIllustration />
+                <p className="mt-2 text-base font-bold text-white">Aún no hay mensajes. Escribe el primero.</p>
                 <p className="mt-1 text-sm text-slate-400">
                   Comparte el ID <strong className="text-white">{roomId}</strong> para invitar a tus compañeros.
                 </p>
@@ -2615,8 +2620,9 @@ function ChatPanel({
           <button
             type="submit"
             disabled={sending || !connected}
-            className="button-focus min-h-[48px] rounded-xl bg-indigo-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
+            className="button-focus inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-indigo-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-indigo-400 disabled:opacity-60"
           >
+            <UiIcon name={failed ? "refresh" : "send"} />
             {sending ? "Enviando..." : failed ? "Reintentar" : "Enviar"}
           </button>
         </div>
@@ -3058,25 +3064,45 @@ function RoomPage({
 
         {status === "ready" && room && (
           <>
-            <header className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
+            <header className="relative overflow-hidden rounded-3xl border border-slate-700/80 bg-gradient-to-br from-white to-slate-800 p-6">
+              <div aria-hidden="true" className="pointer-events-none absolute -right-2 top-3 hidden w-56 sm:block lg:w-64">
+                <RoomIllustration />
+              </div>
+              <div className="relative min-w-0 sm:pr-56 lg:pr-64">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-slate-600 bg-white px-3 py-1 text-xs font-bold text-slate-100">
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 rounded-full ${realtime.status === "connected" ? "bg-emerald-500" : "bg-amber-500"}`}
+                    />
+                    {realtime.status === "connected" ? "En línea" : "Conectando"}
+                  </span>
                   <RoomRoleBadge role={room.role} />
-                  <h1 className="mt-2 break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-                    {room.name}
-                  </h1>
-                  {room.role === "member" && (
-                    <p className="mt-1 text-sm text-slate-400">Anfitrión: {room.ownerName}</p>
-                  )}
                 </div>
-                <div className="flex flex-wrap gap-3">
+                <h1 className="mt-3 break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                  {room.name}
+                </h1>
+                {room.role === "member" && (
+                  <p className="mt-1 text-sm text-slate-400">Anfitrión: {room.ownerName}</p>
+                )}
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <p className="inline-flex items-center gap-2 text-sm text-slate-400">
+                    <UiIcon name="link" size={16} />
+                    <span>
+                      ID de la sala: <strong className="text-white">{room.id}</strong>
+                    </span>
+                  </p>
+                  <CopyIdButton id={room.id} />
+                </div>
+                <div className="mt-4 flex flex-wrap gap-3">
                   {room.role === "host" && (
                     <>
                       <button
                         type="button"
                         onClick={() => setDialog("edit")}
-                        className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
+                        className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
                       >
+                        <UiIcon name="pencil" />
                         Editar nombre
                       </button>
                       <button
@@ -3085,8 +3111,9 @@ function RoomPage({
                           setDeleteError("");
                           setDialog("delete");
                         }}
-                        className="button-focus min-h-[44px] rounded-xl border border-red-700 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50"
+                        className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-red-700 bg-white px-5 py-2.5 text-sm font-bold text-red-700 hover:bg-red-50"
                       >
+                        <UiIcon name="trash" />
                         Eliminar sala
                       </button>
                     </>
@@ -3094,20 +3121,15 @@ function RoomPage({
                   <button
                     type="button"
                     onClick={() => navigateTo("/dashboard")}
-                    className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
+                    className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
                   >
+                    <UiIcon name="logout" />
                     Salir de la sala
                   </button>
                 </div>
-              </div>
-              <div role="status" aria-live="polite" className="min-h-[1.25rem]">
-                {roomNotice && <p className="mt-3 text-sm font-bold text-emerald-300">{roomNotice}</p>}
-              </div>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <p className="text-sm text-slate-400">
-                  ID de la sala: <strong className="text-white">{room.id}</strong>
-                </p>
-                <CopyIdButton id={room.id} />
+                <div role="status" aria-live="polite" className="min-h-[1.25rem]">
+                  {roomNotice && <p className="mt-3 text-sm font-bold text-emerald-300">{roomNotice}</p>}
+                </div>
               </div>
             </header>
 
@@ -3132,8 +3154,9 @@ function RoomPage({
                     <button
                       type="button"
                       onClick={() => setReloadKey((value) => value + 1)}
-                      className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
+                      className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
                     >
+                      <UiIcon name="refresh" />
                       Reintentar
                     </button>
                   )}
@@ -3156,7 +3179,7 @@ function RoomPage({
                   <AvatarBadge
                     avatar={uid === user.uid ? user.avatar : undefined}
                     initials={name.charAt(0).toUpperCase()}
-                    className="size-16 rounded-full text-2xl sm:size-20 sm:text-3xl"
+                    className="size-10 rounded-full text-base sm:size-16 sm:text-2xl lg:size-20 lg:text-3xl"
                   />
                 )}
                 selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
@@ -3181,7 +3204,8 @@ function RoomPage({
                 aria-labelledby="participantes-titulo"
                 className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
               >
-                <h2 id="participantes-titulo" className="text-lg font-bold text-white">
+                <h2 id="participantes-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
+                  <IconChip name="users" />
                   Participantes ({realtime.participants.length})
                 </h2>
                 <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-sm font-semibold text-indigo-400">
@@ -3190,11 +3214,13 @@ function RoomPage({
                 <ul className="mt-3 space-y-2">
                   {realtime.participants.map((p) => (
                     <li key={p.uid} className="flex items-center gap-3">
-                      <span
-                        className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-bold text-white"
-                        aria-hidden="true"
-                      >
-                        {displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
+                      <span className="relative shrink-0" aria-hidden="true">
+                        <AvatarBadge
+                          avatar={p.uid === user.uid ? user.avatar : undefined}
+                          initials={displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
+                          className="size-9 rounded-full text-sm"
+                        />
+                        <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" />
                       </span>
                       <span className="min-w-0 flex-1 break-words text-sm font-semibold text-white">
                         {displayNameOf(p.uid, p.displayName)}
