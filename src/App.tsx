@@ -3149,7 +3149,17 @@ function RoomPage({
             )}
 
             <div className="mt-6">
-              <VideoCall call={call} selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
+              <VideoCall
+                call={call}
+                selfUid={user.uid}
+                renderAvatar={(uid, name) => (
+                  <AvatarBadge
+                    avatar={uid === user.uid ? user.avatar : undefined}
+                    initials={name.charAt(0).toUpperCase()}
+                    className="size-16 rounded-full text-2xl sm:size-20 sm:text-3xl"
+                  />
+                )}
+                selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
             </div>
 
             <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_280px]">
