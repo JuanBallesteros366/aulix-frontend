@@ -4,6 +4,7 @@ export interface Participant {
   uid: string;
   displayName: string;
   picture?: string;
+  avatar?: string;
 }
 
 export interface RoomJoinAck {
