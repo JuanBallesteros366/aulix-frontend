@@ -237,6 +237,7 @@ function Tile({
 
 function gridClass(count: number): string {
   if (count <= 1) return "mx-auto max-w-3xl grid-cols-1";
+  if (count === 2) return "grid-cols-1 sm:grid-cols-2";
   if (count <= 4) return "grid-cols-2";
   return "grid-cols-2 lg:grid-cols-3";
 }
@@ -264,17 +265,17 @@ function DockButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
-      className="button-focus group flex min-w-[72px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[#ffffff] disabled:cursor-not-allowed disabled:opacity-50"
+      className="button-focus group flex min-w-[60px] flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 sm:min-w-[72px] sm:gap-1 sm:px-2 sm:py-1.5 text-[#ffffff] disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span
         aria-hidden="true"
-        className={`grid size-12 place-items-center rounded-full ${off ? "bg-red-700 group-hover:bg-red-600" : "bg-white/15 group-hover:bg-white/25"}`}
+        className={`grid size-10 place-items-center rounded-full sm:size-12 ${off ? "bg-red-700 group-hover:bg-red-600" : "bg-white/15 group-hover:bg-white/25"}`}
       >
         <CallIconSvg name={icon} />
       </span>
       <span aria-hidden="true" className="text-center leading-tight">
-        <span className="block text-xs font-bold">{label}</span>
-        <span className="block text-xs font-semibold text-[#cdd9f3]">{state}</span>
+        <span className="block text-[11px] font-bold sm:text-xs">{label}</span>
+        <span className="block text-[11px] font-semibold text-[#cdd9f3] sm:text-xs">{state}</span>
       </span>
     </button>
   );
@@ -438,7 +439,7 @@ export function VideoCall({
           <div
             role="group"
             aria-label="Controles de la llamada"
-            className="mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-3xl bg-[#0b1b3a] px-4 py-2 shadow-lg"
+            className="mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-3xl bg-[#0b1b3a] px-2 py-1.5 shadow-lg sm:gap-2 sm:px-4 sm:py-2"
           >
             <DockButton
               icon={call.micOn && call.hasMic ? "mic" : "micOff"}
@@ -475,12 +476,12 @@ export function VideoCall({
               type="button"
               onClick={() => call.leaveCall()}
               aria-label="Salir de la llamada"
-              className="button-focus group flex min-w-[72px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[#ffffff]"
+              className="button-focus group flex min-w-[60px] flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 sm:min-w-[72px] sm:gap-1 sm:px-2 sm:py-1.5 text-[#ffffff]"
             >
-              <span aria-hidden="true" className="grid size-12 place-items-center rounded-full bg-red-700 group-hover:bg-red-600">
+              <span aria-hidden="true" className="grid size-10 place-items-center rounded-full sm:size-12 bg-red-700 group-hover:bg-red-600">
                 <CallIconSvg name="hangup" />
               </span>
-              <span aria-hidden="true" className="text-xs font-bold">
+              <span aria-hidden="true" className="text-[11px] font-bold sm:text-xs">
                 Salir
               </span>
             </button>
