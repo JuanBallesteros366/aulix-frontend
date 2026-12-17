@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { RemotePeer, useVideoCall } from "../hooks/useVideoCall";
 import { useMicLevel } from "../hooks/useMicLevel";
+import { IconChip, UiIcon } from "./UiIcon";
 
 type Call = ReturnType<typeof useVideoCall>;
 
@@ -105,6 +106,9 @@ function StreamVideo({
   );
 }
 
+const HALO =
+  "repeating-radial-gradient(circle at center, rgba(255,255,255,0.07) 0 1px, transparent 1px 38px)";
+
 function Tile({
   uid,
   renderAvatar,
@@ -130,6 +134,11 @@ function Tile({
 }) {
   const [blocked, setBlocked] = useState(false);
   const videoBoxRef = useRef<HTMLDivElement>(null);
+  // Borde verde cuando la persona está hablando (solo visual; el lector de pantalla no lo anuncia).
+  const audioTrack = stream?.getAudioTracks()[0] || null;
+  const voice = useMicLevel(audioTrack, audio && !localMuted);
+  const speaking = voice.level > 0.12;
+
   const status = [
     `${name}${self ? " (tú)" : ""}`,
     audio ? "micrófono activado" : "micrófono silenciado",
@@ -142,7 +151,11 @@ function Tile({
     .join(", ");
 
   return (
-    <li className="relative aspect-video overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+    <li
+      className={`relative aspect-video overflow-hidden rounded-2xl bg-gradient-to-br from-[#1e3a8a] to-[#1e40af] ${
+        speaking ? "ring-[3px] ring-green-600" : "ring-1 ring-white/10"
+      }`}
+    >
       <span className="sr-only">{status}.</span>
       <div ref={videoBoxRef} className="size-full" aria-hidden="true">
         <StreamVideo
@@ -153,41 +166,45 @@ function Tile({
           onBlocked={self ? undefined : setBlocked}
         />
         {!video && (
-          <div className="grid size-full place-items-center">
-            {renderAvatar(uid, name)}
+          <div className="grid size-full place-items-center" style={{ backgroundImage: HALO }}>
+            <span className="rounded-full ring-4 ring-white/80">{renderAvatar(uid, name)}</span>
           </div>
         )}
       </div>
 
       {!self && connState === "connecting" && (
-        <p aria-hidden="true" className="absolute left-2 top-2 rounded-full bg-black/70 px-2.5 py-1 text-xs font-bold text-[#ffffff]">
+        <p aria-hidden="true" className="absolute left-2 top-11 rounded-full bg-black/70 px-2.5 py-1 text-xs font-bold text-[#ffffff] sm:top-2">
           Conectando...
         </p>
       )}
       {!self && connState === "failed" && (
-        <p aria-hidden="true" className="absolute left-2 top-2 rounded-full bg-red-700 px-2.5 py-1 text-xs font-bold text-[#ffffff]">
+        <p aria-hidden="true" className="absolute left-2 top-11 rounded-full bg-red-700 px-2.5 py-1 text-xs font-bold text-[#ffffff] sm:top-2">
           Sin conexión
         </p>
       )}
 
-      <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-black/70 px-3 py-2">
-        <span aria-hidden="true" className="min-w-0 flex-1 truncate text-sm font-bold text-[#ffffff]">
-          {name}
-          {self ? " (tú)" : ""}
-        </span>
+      <span
+        aria-hidden="true"
+        className="absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-lg bg-black/65 px-2.5 py-1 text-xs font-bold text-[#ffffff] sm:max-w-[65%] sm:text-sm"
+      >
+        {name}
+        {self ? " (tú)" : ""}
+      </span>
+      <div
+        aria-hidden="true"
+        className="absolute left-2 top-2 flex gap-1.5 sm:bottom-2.5 sm:left-auto sm:right-2.5 sm:top-auto"
+      >
         <span
-          aria-hidden="true"
-          className={`grid size-7 place-items-center rounded-full ${audio ? "text-[#ffffff]" : "bg-red-700 text-[#ffffff]"}`}
+          className={`grid size-7 place-items-center rounded-full text-[#ffffff] ${audio ? "bg-black/65" : "bg-red-700"}`}
           title={audio ? "Micrófono activado" : "Micrófono silenciado"}
         >
-          <CallIconSvg name={audio ? "mic" : "micOff"} size={16} />
+          <CallIconSvg name={audio ? "mic" : "micOff"} size={15} />
         </span>
         <span
-          aria-hidden="true"
-          className={`grid size-7 place-items-center rounded-full ${video ? "text-[#ffffff]" : "bg-red-700 text-[#ffffff]"}`}
+          className={`grid size-7 place-items-center rounded-full text-[#ffffff] ${video ? "bg-black/65" : "bg-red-700"}`}
           title={video ? "Cámara activada" : "Cámara apagada"}
         >
-          <CallIconSvg name={video ? "cam" : "camOff"} size={16} />
+          <CallIconSvg name={video ? "cam" : "camOff"} size={15} />
         </span>
       </div>
 
@@ -196,7 +213,7 @@ function Tile({
           type="button"
           onClick={onToggleMute}
           aria-label={localMuted ? `Activar el audio de ${name}` : `Silenciar a ${name}`}
-          className="button-focus absolute right-2 top-2 grid size-11 place-items-center rounded-full bg-black/70 text-[#ffffff] hover:bg-black/90"
+          className="button-focus absolute right-2 top-2 grid size-11 place-items-center rounded-full bg-black/65 text-[#ffffff] hover:bg-black/85"
         >
           <CallIconSvg name={localMuted ? "volumeOff" : "volume"} size={20} />
         </button>
@@ -219,13 +236,49 @@ function Tile({
 }
 
 function gridClass(count: number): string {
-  if (count <= 1) return "mx-auto max-w-2xl grid-cols-1";
+  if (count <= 1) return "mx-auto max-w-3xl grid-cols-1";
   if (count <= 4) return "grid-cols-2";
   return "grid-cols-2 lg:grid-cols-3";
 }
 
-const ctrlBtn =
-  "button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 disabled:cursor-not-allowed disabled:opacity-50";
+function DockButton({
+  icon,
+  label,
+  state,
+  off,
+  disabled,
+  ariaLabel,
+  onClick,
+}: {
+  icon: CallIcon;
+  label: string;
+  state: string;
+  off: boolean;
+  disabled?: boolean;
+  ariaLabel: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className="button-focus group flex min-w-[72px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[#ffffff] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <span
+        aria-hidden="true"
+        className={`grid size-12 place-items-center rounded-full ${off ? "bg-red-700 group-hover:bg-red-600" : "bg-white/15 group-hover:bg-white/25"}`}
+      >
+        <CallIconSvg name={icon} />
+      </span>
+      <span aria-hidden="true" className="text-center leading-tight">
+        <span className="block text-xs font-bold">{label}</span>
+        <span className="block text-xs font-semibold text-[#cdd9f3]">{state}</span>
+      </span>
+    </button>
+  );
+}
 
 export function VideoCall({
   call,
@@ -246,13 +299,15 @@ export function VideoCall({
   const mic = useMicLevel(audioTrack, phase === "active" && call.micOn && call.hasMic);
 
   return (
-    <section aria-labelledby="llamada-titulo" className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6">
+    <section aria-labelledby="llamada-titulo" className="rounded-3xl border border-slate-700/80 bg-white p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="llamada-titulo" className="text-lg font-bold text-white">
+        <h2 id="llamada-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
+          <IconChip name="video" />
           Videollamada
         </h2>
         {phase === "active" && (
-          <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-bold text-indigo-400">
+          <span className="inline-flex items-center gap-2 rounded-full bg-slate-800 px-3 py-1 text-xs font-bold text-indigo-400">
+            <UiIcon name="users" size={14} />
             {total} {total === 1 ? "persona" : "personas"}
           </span>
         )}
@@ -279,45 +334,52 @@ export function VideoCall({
       )}
 
       {(phase === "denied" || phase === "nodevice" || phase === "error") && (
-        <div role="alert" className="mt-3 rounded-2xl border border-amber-300 bg-amber-100 px-4 py-4 text-amber-950">
-          {phase === "denied" && (
-            <>
-              <p className="text-base font-extrabold">No se permitió el acceso a la cámara y al micrófono.</p>
-              <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm font-semibold">
-                <li>Abre la configuración del sitio junto a la dirección del navegador.</li>
-                <li>Selecciona «Permitir» para Cámara y Micrófono.</li>
-                <li>Recarga la página y vuelve a entrar a la sala, o pulsa «Intentar de nuevo».</li>
-              </ol>
-            </>
-          )}
-          {phase === "nodevice" && (
-            <>
-              <p className="text-base font-extrabold">No encontramos una cámara ni un micrófono.</p>
-              <p className="mt-2 text-sm font-semibold">
-                Conéctalos, revisa que ninguna otra aplicación los esté usando y pulsa «Intentar de nuevo».
+        <div role="alert" className="mt-3 flex gap-3 rounded-2xl border border-amber-300 bg-amber-100 px-4 py-4 text-amber-950">
+          <span className="mt-0.5">
+            <UiIcon name="warning" size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            {phase === "denied" && (
+              <>
+                <p className="text-base font-extrabold">No se permitió el acceso a la cámara y al micrófono.</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm font-semibold">
+                  <li>Abre la configuración del sitio junto a la dirección del navegador.</li>
+                  <li>Selecciona «Permitir» para Cámara y Micrófono.</li>
+                  <li>Recarga la página y vuelve a entrar a la sala, o pulsa «Intentar de nuevo».</li>
+                </ol>
+              </>
+            )}
+            {phase === "nodevice" && (
+              <>
+                <p className="text-base font-extrabold">No encontramos una cámara ni un micrófono.</p>
+                <p className="mt-2 text-sm font-semibold">
+                  Conéctalos, revisa que ninguna otra aplicación los esté usando y pulsa «Intentar de nuevo».
+                </p>
+              </>
+            )}
+            {phase === "error" && (
+              <p className="text-base font-extrabold">
+                {call.error || "No pudimos conectar la videollamada. Revisa tu conexión e inténtalo de nuevo."}
               </p>
-            </>
-          )}
-          {phase === "error" && (
-            <p className="text-base font-extrabold">
-              {call.error || "No pudimos conectar la videollamada. Revisa tu conexión e inténtalo de nuevo."}
-            </p>
-          )}
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => void call.startCall()}
-              className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-[#ffffff] hover:bg-indigo-400"
-            >
-              {phase === "error" ? "Reintentar" : "Intentar de nuevo"}
-            </button>
-            <button
-              type="button"
-              onClick={call.continueWithChatOnly}
-              className="button-focus min-h-[44px] rounded-xl border border-amber-900 bg-white px-5 py-2.5 text-sm font-bold text-amber-950 hover:bg-amber-50"
-            >
-              Continuar solo con el chat
-            </button>
+            )}
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void call.startCall()}
+                className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-[#ffffff] hover:bg-indigo-400"
+              >
+                <UiIcon name="refresh" />
+                {phase === "error" ? "Reintentar" : "Intentar de nuevo"}
+              </button>
+              <button
+                type="button"
+                onClick={call.continueWithChatOnly}
+                className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-amber-900 bg-white px-5 py-2.5 text-sm font-bold text-amber-950 hover:bg-amber-50"
+              >
+                <UiIcon name="chat" />
+                Continuar solo con el chat
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -330,8 +392,9 @@ export function VideoCall({
           <button
             type="button"
             onClick={() => void call.startCall()}
-            className="button-focus min-h-[44px] rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-[#ffffff] hover:bg-indigo-400"
+            className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-400"
           >
+            <UiIcon name="video" />
             Unirme a la llamada
           </button>
         </div>
@@ -339,94 +402,91 @@ export function VideoCall({
 
       {phase === "active" && (
         <>
-          <ul aria-label="Participantes en la llamada" className={`mt-4 grid gap-3 ${gridClass(total)}`}>
-            <Tile
-              uid={selfUid}
-              renderAvatar={renderAvatar}
-              name={selfName}
-              self
-              audio={call.micOn}
-              video={call.camOn}
-              stream={call.localStream}
-            />
-            {call.remotes.map((p) => (
+          <div className="mt-4 rounded-2xl bg-[#0b1b3a] p-3 sm:p-4">
+            <ul aria-label="Participantes en la llamada" className={`grid gap-3 ${gridClass(total)}`}>
               <Tile
-                key={p.socketId}
-                uid={p.uid}
+                uid={selfUid}
                 renderAvatar={renderAvatar}
-                name={nameOf(p.uid, p.displayName)}
-                audio={p.audio}
-                video={p.video}
-                stream={p.stream}
-                connState={p.state}
-                localMuted={p.localMuted}
-                onToggleMute={() => call.toggleRemoteMute(p.socketId)}
+                name={selfName}
+                self
+                audio={call.micOn}
+                video={call.camOn}
+                stream={call.localStream}
               />
-            ))}
-          </ul>
-          {call.remotes.length === 0 && (
-            <p className="mt-3 text-center text-sm font-semibold text-slate-400">
-              Estás solo en la llamada. Comparte el ID de la sala para que se unan.
-            </p>
-          )}
+              {call.remotes.map((p) => (
+                <Tile
+                  key={p.socketId}
+                  uid={p.uid}
+                  renderAvatar={renderAvatar}
+                  name={nameOf(p.uid, p.displayName)}
+                  audio={p.audio}
+                  video={p.video}
+                  stream={p.stream}
+                  connState={p.state}
+                  localMuted={p.localMuted}
+                  onToggleMute={() => call.toggleRemoteMute(p.socketId)}
+                />
+              ))}
+            </ul>
+            {call.remotes.length === 0 && (
+              <p className="mt-3 text-center text-sm font-semibold text-[#cdd9f3]">
+                Esperando a los participantes. Comparte el ID de la sala para que se unan.
+              </p>
+            )}
+          </div>
 
           <div
             role="group"
             aria-label="Controles de la llamada"
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 p-3"
+            className="mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-3xl bg-[#0b1b3a] px-4 py-2 shadow-lg"
           >
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void call.toggleMic()}
-                disabled={!call.hasMic}
-                aria-label={
-                  !call.hasMic
-                    ? "Micrófono no disponible"
-                    : call.micOn
-                      ? "Micrófono encendido. Pulsa para silenciarlo"
-                      : "Micrófono apagado. Pulsa para activarlo"
-                }
-                className={`${ctrlBtn} ${call.micOn && call.hasMic ? "border-slate-600 bg-white text-slate-100" : "border-red-700 bg-red-50 text-red-700"}`}
-              >
-                <CallIconSvg name={call.micOn && call.hasMic ? "mic" : "micOff"} size={18} />
-                <span className="text-left leading-tight">
-                  <span className="block text-sm font-extrabold">Micrófono</span>
-                  <span className="block text-xs font-semibold">{!call.hasMic ? "No disponible" : call.micOn ? "Encendido" : "Apagado"}</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void call.toggleCam()}
-                disabled={!call.hasCam}
-                aria-label={
-                  !call.hasCam
-                    ? "Cámara no disponible"
-                    : call.camOn
-                      ? "Cámara encendida. Pulsa para apagarla"
-                      : "Cámara apagada. Pulsa para encenderla"
-                }
-                className={`${ctrlBtn} ${call.camOn && call.hasCam ? "border-slate-600 bg-white text-slate-100" : "border-red-700 bg-red-50 text-red-700"}`}
-              >
-                <CallIconSvg name={call.camOn && call.hasCam ? "cam" : "camOff"} size={18} />
-                <span className="text-left leading-tight">
-                  <span className="block text-sm font-extrabold">Cámara</span>
-                  <span className="block text-xs font-semibold">{!call.hasCam ? "No disponible" : call.camOn ? "Encendida" : "Apagada"}</span>
-                </span>
-              </button>
-            </div>
+            <DockButton
+              icon={call.micOn && call.hasMic ? "mic" : "micOff"}
+              label="Micrófono"
+              state={!call.hasMic ? "No disponible" : call.micOn ? "Encendido" : "Apagado"}
+              off={!call.micOn || !call.hasMic}
+              disabled={!call.hasMic}
+              ariaLabel={
+                !call.hasMic
+                  ? "Micrófono no disponible"
+                  : call.micOn
+                    ? "Micrófono encendido. Pulsa para silenciarlo"
+                    : "Micrófono apagado. Pulsa para activarlo"
+              }
+              onClick={() => void call.toggleMic()}
+            />
+            <DockButton
+              icon={call.camOn && call.hasCam ? "cam" : "camOff"}
+              label="Cámara"
+              state={!call.hasCam ? "No disponible" : call.camOn ? "Encendida" : "Apagada"}
+              off={!call.camOn || !call.hasCam}
+              disabled={!call.hasCam}
+              ariaLabel={
+                !call.hasCam
+                  ? "Cámara no disponible"
+                  : call.camOn
+                    ? "Cámara encendida. Pulsa para apagarla"
+                    : "Cámara apagada. Pulsa para encenderla"
+              }
+              onClick={() => void call.toggleCam()}
+            />
+            <span aria-hidden="true" className="mx-1 h-10 w-px bg-white/25" />
             <button
               type="button"
               onClick={() => call.leaveCall()}
               aria-label="Salir de la llamada"
-              className="button-focus inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-[#ffffff] hover:bg-red-600"
+              className="button-focus group flex min-w-[72px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[#ffffff]"
             >
-              <CallIconSvg name="hangup" size={18} />
-              Salir
+              <span aria-hidden="true" className="grid size-12 place-items-center rounded-full bg-red-700 group-hover:bg-red-600">
+                <CallIconSvg name="hangup" />
+              </span>
+              <span aria-hidden="true" className="text-xs font-bold">
+                Salir
+              </span>
             </button>
           </div>
           {call.micOn && call.hasMic && (
-            <div aria-hidden="true" className="mx-auto mt-2 flex w-48 items-center gap-2">
+            <div aria-hidden="true" className="mx-auto mt-3 flex w-48 items-center gap-2">
               <span className="text-xs font-semibold text-slate-400">Tu voz</span>
               <span className="h-2 flex-1 overflow-hidden rounded-full bg-slate-600">
                 <span className="block h-full rounded-full bg-emerald-300 transition-[width] duration-150" style={{ width: `${Math.round(mic.level * 100)}%` }} />
