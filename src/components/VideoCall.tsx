@@ -156,7 +156,7 @@ function Tile({
         speaking ? "ring-[3px] ring-green-600" : "ring-1 ring-white/10"
       }`}
     >
-      <span className="sr-only">{status}.</span>
+      <span className="sr-only text-[#ffffff]">{status}.</span>
       <div ref={videoBoxRef} className="size-full" aria-hidden="true">
         <StreamVideo
           stream={stream}
