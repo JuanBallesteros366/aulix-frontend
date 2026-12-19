@@ -264,15 +264,24 @@ export function useVideoCall(options: {
       try {
         const stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
         localRef.current = stream;
-        setLocalStream(stream);
         const a = stream.getAudioTracks().length > 0;
         const v = stream.getVideoTracks().length > 0;
         setHasMic(a);
         setHasCam(v);
-        micRef.current = a;
-        camRef.current = v;
-        setMicOn(a);
-        setCamOn(v);
+        // Por privacidad se entra con el micrófono y la cámara apagados: el audio no se envía
+        // y la cámara se detiene (su luz se apaga) hasta que la persona los active.
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = false;
+        });
+        stream.getVideoTracks().forEach((t) => {
+          t.stop();
+          stream.removeTrack(t);
+        });
+        micRef.current = false;
+        camRef.current = false;
+        setMicOn(false);
+        setCamOn(false);
+        setLocalStream(new MediaStream(stream.getTracks()));
         return true;
       } catch (err) {
         const name = (err as DOMException)?.name;
@@ -317,10 +326,11 @@ export function useVideoCall(options: {
         const others = (ack.peers || []).filter((p) => p.uid !== selfUid);
         for (const p of ack.peers || []) infoRef.current.set(p.socketId, p);
         setPhase('active');
+        announceControl('Entraste con el micrófono y la cámara apagados. Actívalos con los botones.');
         for (const p of others) void callPeer(p);
       }
     );
-  }, [socketRef, token, roomId, selfUid, callPeer]);
+  }, [socketRef, token, roomId, selfUid, callPeer, announceControl]);
 
   const stopMedia = useCallback(() => {
     localRef.current?.getTracks().forEach((t) => t.stop());

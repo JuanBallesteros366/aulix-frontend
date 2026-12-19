@@ -2876,6 +2876,42 @@ function DeleteRoomDialog({
   );
 }
 
+function LeaveCallDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  const stayRef = useRef<HTMLButtonElement>(null);
+  return (
+    <DialogFrame
+      titleId="salir-llamada-titulo"
+      descId="salir-llamada-texto"
+      onClose={onStay}
+      initialFocus={stayRef}
+    >
+      <h2 id="salir-llamada-titulo" className="text-xl font-extrabold text-white">
+        ¿Salir de la videollamada?
+      </h2>
+      <p id="salir-llamada-texto" className="mt-3 text-sm leading-relaxed text-slate-400">
+        Si cambias de apartado saldrás de la sala y de la videollamada, y se apagarán tu cámara y tu micrófono.
+      </p>
+      <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <button
+          ref={stayRef}
+          type="button"
+          onClick={onStay}
+          className="button-focus min-h-[44px] rounded-xl border border-slate-600 bg-white px-5 py-2.5 text-sm font-bold text-slate-100 hover:border-slate-500"
+        >
+          Quedarme en la sala
+        </button>
+        <button
+          type="button"
+          onClick={onLeave}
+          className="button-focus min-h-[44px] rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-[#fff] hover:bg-red-800"
+        >
+          Sí, salir
+        </button>
+      </div>
+    </DialogFrame>
+  );
+}
+
 function RoomDeletedDialog({ onExit }: { onExit: () => void }) {
   const exitRef = useRef<HTMLButtonElement>(null);
   return (
@@ -2955,6 +2991,26 @@ function RoomPage({
     enabled: status === "ready",
   });
 
+  // Cambiar de apartado saca de la sala y de la llamada, así que antes se pide confirmación.
+  const inCall = call.phase === "active" || call.phase === "joining";
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const guardedNavigate = (path: string) => {
+    if (inCall && normalizePath(path) !== normalizePath(`/sala/${roomId}`)) {
+      setPendingPath(path);
+      return;
+    }
+    navigateTo(path);
+  };
+  useEffect(() => {
+    if (!inCall) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [inCall]);
+
   // Un solo nombre por persona en toda la sala: el anfitrión se muestra con su nombre completo, igual que en el encabezado.
   const displayNameOf = (uid: string, fallback: string) =>
     room && uid === room.ownerUid && room.ownerName ? room.ownerName : fallback;
@@ -3021,9 +3077,19 @@ function RoomPage({
       <PostLoginHeader
         currentPath="/sala"
         user={user}
-        navigateTo={navigateTo}
+        navigateTo={guardedNavigate}
         onLogout={onLogout}
       />
+      {pendingPath && (
+        <LeaveCallDialog
+          onStay={() => setPendingPath(null)}
+          onLeave={() => {
+            const path = pendingPath;
+            setPendingPath(null);
+            navigateTo(path);
+          }}
+        />
+      )}
       <main
         id="contenido-principal"
         tabIndex={-1}
