@@ -3177,7 +3177,7 @@ function RoomPage({
                 selfUid={user.uid}
                 renderAvatar={(uid, name) => (
                   <AvatarBadge
-                    avatar={uid === user.uid ? user.avatar : undefined}
+                    avatar={uid === user.uid ? user.avatar : realtime.participants.find((x) => x.uid === uid)?.avatar}
                     initials={name.charAt(0).toUpperCase()}
                     className="size-10 rounded-full text-base sm:size-16 sm:text-2xl lg:size-20 lg:text-3xl"
                   />
@@ -3216,7 +3216,7 @@ function RoomPage({
                     <li key={p.uid} className="flex items-center gap-3">
                       <span className="relative shrink-0" aria-hidden="true">
                         <AvatarBadge
-                          avatar={p.uid === user.uid ? user.avatar : undefined}
+                          avatar={p.uid === user.uid ? user.avatar : p.avatar}
                           initials={displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
                           className="size-9 rounded-full text-sm"
                         />
