@@ -30,7 +30,7 @@ import { Sprint0FirestoreData } from "./types/status";
 import { Room, UserProfile } from "./types/auth";
 import { useRoomConnection, HistoryStatus } from "./hooks/useRoomConnection";
 import { useVideoCall } from "./hooks/useVideoCall";
-import { VideoCall } from "./components/VideoCall";
+import { PanelButton, VideoCall } from "./components/VideoCall";
 import { UiIcon, IconChip, RoomIllustration, EmptyChatIllustration } from "./components/UiIcon";
 import type { ChatMessage, SendResult } from "./types/realtime";
 
@@ -2380,7 +2380,9 @@ function ChatPanel({
   onLoadOlder,
   onRetryHistory,
   onSend,
+  embedded = false,
 }: {
+  embedded?: boolean;
   roomId: string;
   messages: ChatMessage[];
   currentUid: string;
@@ -2485,14 +2487,16 @@ function ChatPanel({
   return (
     <section
       aria-labelledby="chat-titulo"
-      className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6"
+      className={embedded ? "flex h-full min-h-0 flex-col" : "rounded-3xl border border-slate-700/80 bg-slate-800/90 p-4 sm:p-6"}
     >
-      <h2 id="chat-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
-        <IconChip name="chat" />
-        Chat de la sala
-      </h2>
+      {!embedded && (
+        <h2 id="chat-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
+          <IconChip name="chat" />
+          Chat de la sala
+        </h2>
+      )}
 
-      <div className="relative mt-3">
+      <div className={`relative ${embedded ? "min-h-0 flex-1" : "mt-3"}`}>
         <div
           ref={listRef}
           onScroll={handleScroll}
@@ -2501,7 +2505,7 @@ function ChatPanel({
           aria-relevant="additions"
           aria-label="Mensajes de la sala"
           tabIndex={0}
-          className="button-focus h-[420px] overflow-y-auto rounded-2xl bg-white p-3 sm:p-4"
+          className={`button-focus overflow-y-auto rounded-2xl bg-white p-3 sm:p-4 ${embedded ? "h-full" : "h-[420px]"}`}
         >
           <ul className="h-full space-y-3">
           {historyStatus === "loading" && (
@@ -3016,6 +3020,98 @@ function RoomPage({
     room && uid === room.ownerUid && room.ownerName ? room.ownerName : fallback;
   const namedMessages = realtime.messages.map((m) => ({ ...m, senderName: displayNameOf(m.senderUid, m.senderName) }));
 
+  // Panel lateral (chat o participantes), mensajes sin leer y aviso flotante de mensaje nuevo.
+  const [panel, setPanel] = useState<"none" | "chat" | "people">("none");
+  const [unreadChat, setUnreadChat] = useState(0);
+  const [toast, setToast] = useState<{ id: string; name: string; text: string } | null>(null);
+  const lastMsgIdRef = useRef<string | null | undefined>(undefined);
+  const panelRef = useRef<HTMLElement>(null);
+  const panelReturnFocusRef = useRef<HTMLElement | null>(null);
+  const panelRef2 = useRef(panel);
+  panelRef2.current = panel;
+
+  // Mensajes nuevos de otras personas: si el chat está cerrado suman al contador y muestran un aviso flotante.
+  // El historial que carga al entrar no cuenta como nuevo.
+  useEffect(() => {
+    if (realtime.historyStatus === "loading") return;
+    const last = realtime.messages[realtime.messages.length - 1];
+    if (lastMsgIdRef.current === undefined) {
+      lastMsgIdRef.current = last ? last.id : null;
+      return;
+    }
+    if (!last || last.id === lastMsgIdRef.current) return;
+    const prevIndex = realtime.messages.findIndex((m) => m.id === lastMsgIdRef.current);
+    const fresh = (prevIndex === -1 ? realtime.messages : realtime.messages.slice(prevIndex + 1)).filter(
+      (m) => m.senderUid !== user.uid,
+    );
+    lastMsgIdRef.current = last.id;
+    if (fresh.length === 0 || panelRef2.current === "chat") return;
+    const newest = fresh[fresh.length - 1];
+    setUnreadChat((n) => n + fresh.length);
+    setToast({ id: newest.id, name: displayNameOf(newest.senderUid, newest.senderName), text: newest.content });
+  }, [realtime.messages, realtime.historyStatus, user.uid]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const openPanel = (next: "chat" | "people") => {
+    if (panel === "none") panelReturnFocusRef.current = document.activeElement as HTMLElement | null;
+    setPanel(next);
+    if (next === "chat") {
+      setUnreadChat(0);
+      setToast(null);
+    }
+  };
+  const closePanel = () => {
+    setPanel("none");
+    window.setTimeout(() => panelReturnFocusRef.current?.focus(), 0);
+  };
+  const togglePanel = (which: "chat" | "people") => (panel === which ? closePanel() : openPanel(which));
+
+  // Al abrir el panel, el foco pasa a él (al campo de mensaje en el chat).
+  useEffect(() => {
+    if (panel === "none") return;
+    const t = window.setTimeout(() => {
+      const target =
+        panel === "chat"
+          ? document.getElementById("chat-input")
+          : (panelRef.current?.querySelector("button") as HTMLElement | null);
+      target?.focus();
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [panel]);
+
+  const panelButtons = (
+    <>
+      <PanelButton
+        icon="chat"
+        label="Chat"
+        state={panel === "chat" ? "Abierto" : unreadChat > 0 ? "Nuevos" : "Cerrado"}
+        open={panel === "chat"}
+        badge={unreadChat}
+        ariaLabel={
+          panel === "chat"
+            ? "Chat abierto. Pulsa para cerrarlo"
+            : unreadChat > 0
+              ? `Chat cerrado, ${unreadChat} ${unreadChat === 1 ? "mensaje nuevo" : "mensajes nuevos"}. Pulsa para abrirlo`
+              : "Chat cerrado. Pulsa para abrirlo"
+        }
+        onClick={() => togglePanel("chat")}
+      />
+      <PanelButton
+        icon="users"
+        label="Personas"
+        state={String(realtime.participants.length)}
+        open={panel === "people"}
+        ariaLabel={`${panel === "people" ? "Lista de participantes abierta" : "Lista de participantes cerrada"}, ${realtime.participants.length} en la sala. Pulsa para ${panel === "people" ? "cerrarla" : "abrirla"}`}
+        onClick={() => togglePanel("people")}
+      />
+    </>
+  );
+
   const [dialog, setDialog] = useState<"none" | "edit" | "delete">("none");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -3093,7 +3189,7 @@ function RoomPage({
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-9 focus:outline-none sm:px-6 lg:pt-12"
+        className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 pt-9 focus:outline-none sm:px-6 lg:pt-12"
       >
         {status === "loading" && (
           <p role="status" className="rounded-3xl border border-slate-700/80 bg-slate-800/90 px-6 py-12 text-center text-sm font-semibold text-slate-400">
@@ -3237,70 +3333,126 @@ function RoomPage({
               </div>
             )}
 
-            <div className="mt-6">
-              <VideoCall
-                call={call}
-                selfUid={user.uid}
-                renderAvatar={(uid, name) => (
-                  <AvatarBadge
-                    avatar={uid === user.uid ? user.avatar : realtime.participants.find((x) => x.uid === uid)?.avatar}
-                    initials={name.charAt(0).toUpperCase()}
-                    className="size-10 rounded-full text-base sm:size-16 sm:text-2xl lg:size-20 lg:text-3xl"
-                  />
+            <div className="mt-6 lg:flex lg:items-start lg:gap-6">
+              <div className="min-w-0 flex-1">
+                <VideoCall
+                  call={call}
+                  selfUid={user.uid}
+                  extraControls={panelButtons}
+                  renderAvatar={(uid, name) => (
+                    <AvatarBadge
+                      avatar={uid === user.uid ? user.avatar : realtime.participants.find((x) => x.uid === uid)?.avatar}
+                      initials={name.charAt(0).toUpperCase()}
+                      className="size-10 rounded-full text-base sm:size-16 sm:text-2xl lg:size-20 lg:text-3xl"
+                    />
+                  )}
+                  selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
+                {call.phase !== "active" && (
+                  <div role="group" aria-label="Chat y participantes" className="mt-4 flex justify-center">
+                    <div className="flex gap-2 rounded-3xl bg-[#0b1b3a] px-4 py-2 shadow-lg">{panelButtons}</div>
+                  </div>
                 )}
-                selfName={displayNameOf(user.uid, realtime.participants.find((p) => p.uid === user.uid)?.displayName || user.username || user.firstName)} nameOf={displayNameOf} />
+              </div>
+
+              {panel !== "none" && (
+                <aside
+                  ref={panelRef}
+                  aria-labelledby={panel === "chat" ? "chat-titulo" : "participantes-titulo"}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") closePanel();
+                  }}
+                  className="fixed inset-0 z-40 flex flex-col bg-white p-4 lg:sticky lg:top-4 lg:z-auto lg:mt-0 lg:h-[min(720px,calc(100vh-2rem))] lg:w-[360px] lg:shrink-0 lg:rounded-3xl lg:border lg:border-slate-700/80 lg:p-5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <h2
+                      id={panel === "chat" ? "chat-titulo" : "participantes-titulo"}
+                      className="flex items-center gap-3 text-lg font-bold text-white"
+                    >
+                      <IconChip name={panel === "chat" ? "chat" : "users"} />
+                      {panel === "chat" ? "Chat de la sala" : `Participantes (${realtime.participants.length})`}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={closePanel}
+                      aria-label={panel === "chat" ? "Cerrar el chat" : "Cerrar la lista de participantes"}
+                      className="button-focus grid size-11 shrink-0 place-items-center rounded-full border border-slate-600 text-xl font-bold text-slate-100 hover:border-slate-500"
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </div>
+
+                  {panel === "chat" ? (
+                    <div className="mt-3 min-h-0 flex-1">
+                      <ChatPanel
+                        embedded
+                        roomId={room.id}
+                        messages={namedMessages}
+                        currentUid={user.uid}
+                        connected={realtime.status === "connected"}
+                        notice={realtime.notice}
+                        historyStatus={realtime.historyStatus}
+                        hasMore={realtime.hasMore}
+                        loadingOlder={realtime.loadingOlder}
+                        onLoadOlder={realtime.loadOlder}
+                        onRetryHistory={realtime.retryHistory}
+                        onSend={realtime.sendMessage}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
+                      <p role="status" aria-live="polite" className="min-h-[1.25rem] text-sm font-semibold text-indigo-400">
+                        {realtime.notice}
+                      </p>
+                      <ul className="mt-2 space-y-3">
+                        {realtime.participants.map((p) => (
+                          <li key={p.uid} className="flex items-center gap-3">
+                            <span className="relative shrink-0" aria-hidden="true">
+                              <AvatarBadge
+                                avatar={p.uid === user.uid ? user.avatar : p.avatar}
+                                initials={displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
+                                className="size-9 rounded-full text-sm"
+                              />
+                              <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" />
+                            </span>
+                            <span className="min-w-0 flex-1 break-words text-sm font-semibold text-white">
+                              {displayNameOf(p.uid, p.displayName)}
+                              {p.uid === user.uid ? " (tú)" : ""}
+                            </span>
+                            {p.uid === room.ownerUid && (
+                              <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-[#064e3b]">
+                                Anfitrión
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </aside>
+              )}
             </div>
 
-            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[1fr_280px]">
-              <ChatPanel
-                roomId={room.id}
-                messages={namedMessages}
-                currentUid={user.uid}
-                connected={realtime.status === "connected"}
-                notice={realtime.notice}
-                historyStatus={realtime.historyStatus}
-                hasMore={realtime.hasMore}
-                loadingOlder={realtime.loadingOlder}
-                onLoadOlder={realtime.loadOlder}
-                onRetryHistory={realtime.retryHistory}
-                onSend={realtime.sendMessage}
-              />
-
-              <aside
-                aria-labelledby="participantes-titulo"
-                className="rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6"
-              >
-                <h2 id="participantes-titulo" className="flex items-center gap-3 text-lg font-bold text-white">
-                  <IconChip name="users" />
-                  Participantes ({realtime.participants.length})
-                </h2>
-                <p role="status" aria-live="polite" className="mt-2 min-h-[1.25rem] text-sm font-semibold text-indigo-400">
-                  {realtime.notice}
-                </p>
-                <ul className="mt-3 space-y-2">
-                  {realtime.participants.map((p) => (
-                    <li key={p.uid} className="flex items-center gap-3">
-                      <span className="relative shrink-0" aria-hidden="true">
-                        <AvatarBadge
-                          avatar={p.uid === user.uid ? user.avatar : p.avatar}
-                          initials={displayNameOf(p.uid, p.displayName).charAt(0).toUpperCase()}
-                          className="size-9 rounded-full text-sm"
-                        />
-                        <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-emerald-500" />
-                      </span>
-                      <span className="min-w-0 flex-1 break-words text-sm font-semibold text-white">
-                        {displayNameOf(p.uid, p.displayName)}
-                        {p.uid === user.uid ? " (tú)" : ""}
-                      </span>
-                      {p.uid === room.ownerUid && (
-                        <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-[#064e3b]">
-                          Anfitrión
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </aside>
+            <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center sm:inset-x-auto sm:right-6 sm:justify-end">
+              {toast && panel !== "chat" && (
+                <div key={toast.id} className="pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-2xl bg-[#0b1b3a] p-3 text-[#ffffff] shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => openPanel("chat")}
+                    className="button-focus min-w-0 flex-1 rounded-xl px-2 py-1 text-left"
+                  >
+                    <span className="block text-sm font-bold">Mensaje nuevo de {toast.name}</span>
+                    <span className="mt-0.5 block truncate text-sm font-semibold text-[#cdd9f3]">{toast.text}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setToast(null)}
+                    aria-label="Cerrar aviso"
+                    className="button-focus grid size-9 shrink-0 place-items-center rounded-full text-lg font-bold text-[#ffffff] hover:bg-white/15"
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {dialog === "edit" && (

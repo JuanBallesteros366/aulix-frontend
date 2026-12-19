@@ -6,7 +6,7 @@ import { IconChip, UiIcon } from "./UiIcon";
 
 type Call = ReturnType<typeof useVideoCall>;
 
-type CallIcon = "mic" | "micOff" | "cam" | "camOff" | "volume" | "volumeOff" | "hangup";
+type CallIcon = "mic" | "micOff" | "cam" | "camOff" | "volume" | "volumeOff" | "hangup" | "chat" | "users";
 
 function CallIconSvg({ name, size = 22 }: { name: CallIcon; size?: number }) {
   const paths: Record<CallIcon, ReactNode> = {
@@ -45,6 +45,14 @@ function CallIconSvg({ name, size = 22 }: { name: CallIcon; size?: number }) {
       <>
         <path d="M11 5 6 9H2v6h4l5 4V5Z" />
         <path d="m22 9-6 6m0-6 6 6" />
+      </>
+    ),
+    chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
+    users: (
+      <>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" />
       </>
     ),
     hangup: <path d="M3 14c5-5 13-5 18 0l-2.5 2.5-3-1.5v-3a11 11 0 0 0-7 0v3l-3 1.5L3 14Z" />,
@@ -281,13 +289,60 @@ function DockButton({
   );
 }
 
+/** Botón redondo para abrir o cerrar un panel lateral (chat, participantes). Mismo estilo que los controles de la llamada. */
+export function PanelButton({
+  icon,
+  label,
+  state,
+  open,
+  badge,
+  ariaLabel,
+  onClick,
+}: {
+  icon: "chat" | "users";
+  label: string;
+  state: string;
+  open: boolean;
+  badge?: number;
+  ariaLabel: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={open}
+      aria-label={ariaLabel}
+      className="button-focus group flex min-w-[60px] flex-col items-center gap-0.5 rounded-xl px-1.5 py-1 text-[#ffffff] sm:min-w-[72px] sm:gap-1 sm:px-2 sm:py-1.5"
+    >
+      <span
+        aria-hidden="true"
+        className={`relative grid size-10 place-items-center rounded-full sm:size-12 ${open ? "bg-indigo-500 group-hover:bg-indigo-400" : "bg-white/15 group-hover:bg-white/25"}`}
+      >
+        <CallIconSvg name={icon} />
+        {!!badge && badge > 0 && (
+          <span className="absolute -right-1 -top-1 grid min-w-[20px] place-items-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-5 text-[#ffffff]">
+            {badge > 9 ? "9+" : badge}
+          </span>
+        )}
+      </span>
+      <span aria-hidden="true" className="text-center leading-tight">
+        <span className="block text-[11px] font-bold sm:text-xs">{label}</span>
+        <span className="block text-[11px] font-semibold text-[#cdd9f3] sm:text-xs">{state}</span>
+      </span>
+    </button>
+  );
+}
+
 export function VideoCall({
   call,
   selfUid,
   selfName,
   nameOf,
   renderAvatar,
+  extraControls,
 }: {
+  extraControls?: ReactNode;
   call: Call;
   selfUid: string;
   selfName: string;
@@ -439,7 +494,7 @@ export function VideoCall({
           <div
             role="group"
             aria-label="Controles de la llamada"
-            className="mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-3xl bg-[#0b1b3a] px-2 py-1.5 shadow-lg sm:gap-2 sm:px-4 sm:py-2"
+            className="mx-auto mt-4 grid w-full max-w-sm grid-cols-3 items-center justify-items-center gap-1 rounded-3xl bg-[#0b1b3a] px-2 py-1.5 shadow-lg sm:flex sm:w-fit sm:max-w-full sm:flex-wrap sm:justify-center sm:gap-2 sm:px-4 sm:py-2"
           >
             <DockButton
               icon={call.micOn && call.hasMic ? "mic" : "micOff"}
@@ -471,7 +526,8 @@ export function VideoCall({
               }
               onClick={() => void call.toggleCam()}
             />
-            <span aria-hidden="true" className="mx-1 h-10 w-px bg-white/25" />
+            {extraControls}
+            <span aria-hidden="true" className="mx-1 hidden h-10 w-px bg-white/25 sm:block" />
             <button
               type="button"
               onClick={() => call.leaveCall()}
